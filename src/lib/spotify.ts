@@ -1,5 +1,29 @@
 import "server-only";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { appUrl, db, env } from "./server";
+
+/*
+ * Spotify tokens are stored encrypted (AES-256-GCM). The key is derived from the Spotify client
+ * secret, which only lives in Vercel, so a copy of the database alone can't use them.
+ */
+function tokenKey(): Buffer {
+  return createHash("sha256").update(`jukevibe-token-v1:${env("SPOTIFY_CLIENT_SECRET")}`).digest();
+}
+
+export function sealToken(token: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", tokenKey(), iv);
+  const enc = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return `v1:${Buffer.concat([iv, cipher.getAuthTag(), enc]).toString("base64url")}`;
+}
+
+function openToken(stored: string): string {
+  if (!stored.startsWith("v1:")) return stored; // sessions created before encryption
+  const raw = Buffer.from(stored.slice(3), "base64url");
+  const decipher = createDecipheriv("aes-256-gcm", tokenKey(), raw.subarray(0, 12));
+  decipher.setAuthTag(raw.subarray(12, 28));
+  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+}
 
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -68,18 +92,19 @@ async function accessTokenFor(roomId: string, forceRefresh = false): Promise<str
     .select("spotify_access_token, spotify_refresh_token, token_expires_at")
     .eq("room_id", roomId)
     .single();
-  if (error || !data) throw new Error("Host Spotify connection not found");
+  if (error || !data || !data.spotify_access_token || !data.spotify_refresh_token) {
+    throw new Error("Host Spotify connection not found");
+  }
   const expiresAt = new Date(data.token_expires_at).getTime();
-  if (!forceRefresh && expiresAt - Date.now() > 60_000) return data.spotify_access_token;
+  if (!forceRefresh && expiresAt - Date.now() > 60_000) return openToken(data.spotify_access_token);
 
-  const refreshed = await tokenRequest(
-    new URLSearchParams({ grant_type: "refresh_token", refresh_token: data.spotify_refresh_token }),
-  );
+  const refreshToken = openToken(data.spotify_refresh_token);
+  const refreshed = await tokenRequest(new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }));
   await db()
     .from("room_secrets")
     .update({
-      spotify_access_token: refreshed.access_token,
-      spotify_refresh_token: refreshed.refresh_token ?? data.spotify_refresh_token,
+      spotify_access_token: sealToken(refreshed.access_token),
+      spotify_refresh_token: sealToken(refreshed.refresh_token ?? refreshToken),
       token_expires_at: new Date(Date.now() + refreshed.expires_in * 1000).toISOString(),
     })
     .eq("room_id", roomId);

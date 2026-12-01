@@ -31,6 +31,18 @@ No app or Spotify account needed for guests.
 A Supabase `pg_cron` job calls `/api/cron/tick` every 5 s while any session is active, so the
 engine runs even when no page is open.
 
+## Security
+
+- All tables have RLS on with no policies; only the server (secret key) reads or writes.
+- Guests and hosts are identified by a random token in an httpOnly cookie; only its hash is stored.
+- Spotify tokens are AES-256-GCM encrypted with a key derived from `SPOTIFY_CLIENT_SECRET`, wiped
+  when a session ends, and sessions auto-end after 12 h idle. Ended sessions are deleted after 30 days.
+- The pg_cron scheduler authenticates with a one-time code (`cron_nonces`) per call; no shared secret.
+- Rate limits (`rate_limits` + `rate_hit()`): session creation, joins, wrong codes, requests, votes,
+  skips, genre votes and searches. YouTube searches have per-session and overall daily caps.
+- Hosts can remove guests and lock a session.
+- Security headers in `next.config.ts` (no framing, nosniff, HSTS, permissions policy).
+
 ## Stack
 
 Next.js (App Router) on Vercel, Supabase Postgres. All database access is server-side with the

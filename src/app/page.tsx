@@ -69,6 +69,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         <li>Request songs, vote them up or down, and vote to skip.</li>
         <li>Near the end of each song, the top-voted request gets queued.</li>
       </ol>
+
+      <p className="footer">
+        <a href="/privacy">Privacy</a> · Jukevibe by Super Fan
+      </p>
     </main>
   );
 }

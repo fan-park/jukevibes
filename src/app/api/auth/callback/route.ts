@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { appUrl, db, newRoomCode, randomToken, setGuestCookie, sha256 } from "@/lib/server";
-import { exchangeCode, getMe } from "@/lib/spotify";
+import { exchangeCode, getMe, sealToken } from "@/lib/spotify";
 
 export const dynamic = "force-dynamic";
 
@@ -75,8 +75,8 @@ export async function GET(req: Request) {
       room_id: room.id,
       host_token_hash: sha256(guestToken),
       spotify_user_id: me.id,
-      spotify_access_token: tokens.access_token,
-      spotify_refresh_token: tokens.refresh_token,
+      spotify_access_token: sealToken(tokens.access_token),
+      spotify_refresh_token: sealToken(tokens.refresh_token),
       token_expires_at: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
     });
   if (guestError || secretError || !guest) {

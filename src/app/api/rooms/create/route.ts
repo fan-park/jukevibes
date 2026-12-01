@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { appUrl, db, newRoomCode, randomToken, setGuestCookie, sha256 } from "@/lib/server";
+import { appUrl, clientKey, db, newRoomCode, randomToken, setGuestCookie, sha256, withinLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +9,9 @@ function fail(reason: string) {
 
 /** Starts a YouTube session. No login needed: the host's browser is the player. */
 export async function GET(req: Request) {
+  if (!(await withinLimit(`create:${await clientKey()}`, 3600, 10))) {
+    return fail("You've started a lot of sessions. Try again in an hour.");
+  }
   const url = new URL(req.url);
   const mode = url.searchParams.get("mode") === "party" ? "party" : "car";
   const hostName = (url.searchParams.get("name") ?? "").trim().replace(/\s+/g, " ").slice(0, 24) || "Host";

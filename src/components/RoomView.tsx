@@ -206,6 +206,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
           <img src="/icon.svg" alt="" />
           <span className="title">{room.name}</span>
         </div>
+        {room.locked && <span className="pill">🔒 Locked</span>}
         <span className="pill">{room.provider === "youtube" ? "YouTube" : "Spotify"}</span>
         <span className="pill">{room.code}</span>
       </div>
@@ -309,6 +310,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
       <h2>Request a song</h2>
       <Search
         base={base}
+        provider={room.provider}
         disabled={!room.voting_open && !me.is_host}
         remaining={me.is_host ? null : room.max_pending_per_guest - me.pending}
         onRequest={(t) => act("requests", { trackId: t.id }, `Requested ${t.name}`)}
@@ -391,9 +393,25 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
             {g.is_host ? "🎧 " : ""}
             {g.nickname}
             {g.id === me.id ? " (you)" : ""}
+            {me.is_host && !g.is_host && (
+              <button
+                className="chip-x"
+                aria-label={`Remove ${g.nickname}`}
+                onClick={() => {
+                  if (confirm(`Remove ${g.nickname}? Their votes and waiting songs go too.`)) {
+                    act("host", { action: "kick", guestId: g.id }, `Removed ${g.nickname}`);
+                  }
+                }}
+              >
+                ✕
+              </button>
+            )}
           </span>
         ))}
       </div>
+      {me.is_host && state.guests.length > 1 && (
+        <p className="muted small">Tap ✕ to remove someone. Lock the session in Host controls to stop new people joining.</p>
+      )}
 
       {!me.is_host && (
         <>
@@ -511,11 +529,13 @@ function QueueRow({
 
 function Search({
   base,
+  provider,
   disabled,
   remaining,
   onRequest,
 }: {
   base: string;
+  provider: "spotify" | "youtube";
   disabled: boolean;
   remaining: number | null;
   onRequest: (t: Track) => Promise<void>;
@@ -524,14 +544,12 @@ function Search({
   const [results, setResults] = useState<Track[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // YouTube allows very few searches a day, so only search when the person asks.
+  // Spotify searches as you type (after a short pause).
+  const searchAsYouType = provider === "spotify";
 
-  useEffect(() => {
-    const query = q.trim();
-    if (query.length < 2) {
-      setResults([]);
-      return;
-    }
-    const handle = setTimeout(async () => {
+  const runSearch = useCallback(
+    async (query: string) => {
       setBusy(true);
       try {
         const { tracks } = await api<{ tracks: Track[] }>(`${base}/search?q=${encodeURIComponent(query)}`);
@@ -542,21 +560,48 @@ function Search({
       } finally {
         setBusy(false);
       }
-    }, 350);
+    },
+    [base],
+  );
+
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 2) {
+      setResults([]);
+      return;
+    }
+    if (!searchAsYouType) return;
+    const handle = setTimeout(() => runSearch(query), 500);
     return () => clearTimeout(handle);
-  }, [q, base]);
+  }, [q, searchAsYouType, runSearch]);
 
   if (disabled) return <section className="card muted">The host has paused requests for now.</section>;
 
   return (
     <section className="card stack">
-      <input
-        className="input"
-        placeholder="Search songs or artists"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        enterKeyHint="search"
-      />
+      <form
+        className="row"
+        style={{ gap: 8 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const query = q.trim();
+          if (query.length >= 2) runSearch(query);
+        }}
+      >
+        <input
+          className="input grow"
+          placeholder={searchAsYouType ? "Search songs or artists" : "Song and artist, then Search"}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          enterKeyHint="search"
+          maxLength={100}
+        />
+        {!searchAsYouType && (
+          <button className="btn primary" disabled={busy || q.trim().length < 2}>
+            Search
+          </button>
+        )}
+      </form>
       {remaining !== null && (
         <div className="muted small">
           {remaining > 0
@@ -639,6 +684,26 @@ function HostSettings({
             aria-checked={room.voting_open}
             aria-label="Let guests add songs and vote"
             onClick={() => set({ voting_open: !room.voting_open })}
+          >
+            <span />
+          </button>
+        </div>
+
+        <div className="setting">
+          <div className="grow">
+            <div className="setting-title">Lock the session</div>
+            <div className="setting-help">
+              {room.locked
+                ? "Locked. Nobody new can join. Everyone already here stays."
+                : "Open. Anyone with the code or link can join."}
+            </div>
+          </div>
+          <button
+            className={`switch${room.locked ? " on" : ""}`}
+            role="switch"
+            aria-checked={room.locked}
+            aria-label="Lock the session"
+            onClick={() => set({ locked: !room.locked })}
           >
             <span />
           </button>
@@ -805,6 +870,9 @@ function JoinRoom({ code, base, onJoined }: { code: string; base: string; onJoin
         </button>
         {error && <p className="error">{error}</p>}
       </form>
+      <p className="footer">
+        By joining you agree to us keeping your name and votes for this session. <a href="/privacy">Privacy</a>
+      </p>
     </main>
   );
 }

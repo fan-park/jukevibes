@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { voteSkip } from "@/lib/engine";
-import { db, jsonError, requireGuest } from "@/lib/server";
+import { db, jsonError, requireGuest, tooMany, withinLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ code: 
   if ("response" in auth) return auth.response;
   const { room, guest } = auth;
   if (!room.now_playing) return jsonError(409, "Nothing is playing");
+  if (!(await withinLimit(`skip:${guest.id}`, 60, 20))) return tooMany();
 
   const { data: existing } = await db()
     .from("skip_votes")

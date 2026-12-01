@@ -1,5 +1,17 @@
 import { NextResponse } from "next/server";
-import { currentGuest, db, jsonError, loadRoom, randomToken, readJson, setGuestCookie, sha256 } from "@/lib/server";
+import {
+  clientKey,
+  currentGuest,
+  db,
+  jsonError,
+  loadRoom,
+  randomToken,
+  readJson,
+  setGuestCookie,
+  sha256,
+  tooMany,
+  withinLimit,
+} from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -7,8 +19,12 @@ const MAX_GUESTS = 60;
 
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
+  const ip = await clientKey();
   const room = await loadRoom(code);
-  if (!room) return jsonError(404, "Session not found. Check the code.");
+  if (!room) {
+    if (!(await withinLimit(`miss:${ip}`, 600, 30))) return tooMany();
+    return jsonError(404, "Session not found. Check the code.");
+  }
   if (room.ended_at) return jsonError(410, "This session has ended");
 
   const body = await readJson(req);
@@ -19,6 +35,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
   if (existing) {
     await db().from("guests").update({ nickname }).eq("id", existing.id);
     return NextResponse.json({ ok: true });
+  }
+
+  if (room.locked) return jsonError(403, "The host has locked this session, so no new people can join.");
+  // Generous enough for a whole party on one Wi-Fi, low enough to stop scripted fake guests.
+  if (!(await withinLimit(`join:${room.id}:${ip}`, 3600, 40)) || !(await withinLimit(`join:${ip}`, 3600, 80))) {
+    return tooMany("Too many people have joined from this network. Try again later.");
   }
 
   const { count } = await db()

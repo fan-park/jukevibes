@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 export function env(name: string): string {
@@ -39,7 +39,8 @@ function safeEqualHex(a: string, b: string): boolean {
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-export function newRoomCode(length = 5): string {
+/** 6 characters from a 31-letter alphabet: about 887 million codes, so they can't be guessed. */
+export function newRoomCode(length = 6): string {
   let code = "";
   for (let i = 0; i < length; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return code;
@@ -75,6 +76,8 @@ export type Room = {
   now_playing: NowPlaying | null;
   locked_request_id: string | null;
   last_skipped_track_id: string | null;
+  /** Host has locked the session: no new people can join. */
+  locked: boolean;
   created_at: string;
   last_active_at: string;
   ended_at: string | null;
@@ -104,6 +107,30 @@ export async function loadRoom(code: string): Promise<Room | null> {
 
 const COOKIE_PREFIX = "jv_";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
+
+/** The caller's IP as seen by Vercel, hashed so we never store raw IPs. */
+export async function clientKey(): Promise<string> {
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "unknown";
+  return sha256(`ip:${ip}`).slice(0, 32);
+}
+
+/**
+ * Counts one hit against `key` and says whether it's still within `max` per `windowSeconds`.
+ * Fails open if the database is unreachable, so a hiccup never locks people out.
+ */
+export async function withinLimit(key: string, windowSeconds: number, max: number): Promise<boolean> {
+  const { data, error } = await db().rpc("rate_hit", { p_key: key, p_window: windowSeconds, p_max: max });
+  if (error) {
+    console.error("rate_hit failed", error.message);
+    return true;
+  }
+  return data === true;
+}
+
+export function tooMany(message = "Slow down a little and try again in a minute.") {
+  return jsonError(429, message);
+}
 
 export async function setGuestCookie(code: string, guestId: string, token: string) {
   const store = await cookies();
@@ -145,7 +172,11 @@ export async function requireGuest(
   opts: { host?: boolean; allowEnded?: boolean } = {},
 ): Promise<{ room: Room; guest: Guest } | { response: NextResponse }> {
   const room = await loadRoom(code);
-  if (!room) return { response: jsonError(404, "Session not found") };
+  if (!room) {
+    // Limit wrong-code attempts so nobody can scan for live sessions.
+    if (!(await withinLimit(`miss:${await clientKey()}`, 600, 30))) return { response: tooMany() };
+    return { response: jsonError(404, "Session not found") };
+  }
   if (room.ended_at && !opts.allowEnded) return { response: jsonError(410, "This session has ended") };
   const guest = await currentGuest(room);
   if (!guest) return { response: jsonError(401, "not_joined") };

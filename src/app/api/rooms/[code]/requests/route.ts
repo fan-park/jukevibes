@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, jsonError, readJson, requireGuest } from "@/lib/server";
+import { db, jsonError, readJson, requireGuest, tooMany, withinLimit } from "@/lib/server";
 import { trackFor, validTrackId } from "@/lib/music";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +10,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
   if ("response" in auth) return auth.response;
   const { room, guest } = auth;
 
+  if (!(await withinLimit(`req:${guest.id}`, 60, 10))) return tooMany();
   if (!room.voting_open && !guest.is_host) return jsonError(403, "The host has paused requests");
 
   const trackId = String((await readJson(req)).trackId ?? "");

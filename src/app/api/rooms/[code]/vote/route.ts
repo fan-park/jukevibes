@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, jsonError, readJson, requireGuest } from "@/lib/server";
+import { db, jsonError, readJson, requireGuest, tooMany, withinLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +9,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
   if ("response" in auth) return auth.response;
   const { room, guest } = auth;
 
+  if (!(await withinLimit(`vote:${guest.id}`, 60, 60))) return tooMany();
   const body = await readJson(req);
   const requestId = String(body.requestId ?? "");
   const value = Number(body.value);

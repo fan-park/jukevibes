@@ -1,10 +1,16 @@
 import "server-only";
-import { db, env } from "./server";
+import { db, env, withinLimit } from "./server";
 import type { Track } from "./spotify";
 
 const API = "https://www.googleapis.com/youtube/v3";
 /** Search results are cached because the Data API allows very few searches per day. */
 const CACHE_DAYS = 7;
+/**
+ * The project gets about 100 YouTube searches a day in total. Keep a little in reserve, and
+ * stop any one session from using more than its share. Cached searches don't count.
+ */
+const DAILY_SEARCHES_TOTAL = 90;
+const DAILY_SEARCHES_PER_SESSION = 30;
 
 export class YouTubeQuotaError extends Error {}
 
@@ -75,7 +81,7 @@ export async function ytVideos(ids: string[]): Promise<Track[]> {
   return [...ordered.filter((t) => t.kind === "audio"), ...ordered.filter((t) => t.kind !== "audio")];
 }
 
-export async function ytSearch(query: string): Promise<Track[]> {
+export async function ytSearch(query: string, roomId?: string): Promise<Track[]> {
   const norm = query.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 100);
   if (norm.length < 2) return [];
 
@@ -88,6 +94,13 @@ export async function ytSearch(query: string): Promise<Track[]> {
     .gte("created_at", cutoff)
     .maybeSingle();
   if (cached) return cached.results as Track[];
+
+  if (roomId && !(await withinLimit(`yt:room:${roomId}`, 86_400, DAILY_SEARCHES_PER_SESSION))) {
+    throw new YouTubeQuotaError("This session has used today's new YouTube searches. Songs already searched still work.");
+  }
+  if (!(await withinLimit("yt:global", 86_400, DAILY_SEARCHES_TOTAL))) {
+    throw new YouTubeQuotaError("YouTube search has hit today's limit. Songs already searched still work.");
+  }
 
   const body = await call("search", {
     part: "id",

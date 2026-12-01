@@ -45,6 +45,8 @@ export type RoomState = {
     skip_signal: boolean;
     /** YouTube rooms: keep the player small so YouTube streams at low quality. */
     data_saver: boolean;
+    /** Host locked the session: no new people can join. */
+    locked: boolean;
     host_display_name: string | null;
     voting_open: boolean;
     skip_ratio: number;
