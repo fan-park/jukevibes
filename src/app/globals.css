@@ -467,3 +467,95 @@ h2 {
   padding: 8px 10px;
   color: var(--text);
 }
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.setting-block > * + * {
+  margin-top: 8px;
+}
+
+.setting-title {
+  font-weight: 700;
+}
+
+.setting-help {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  margin-top: 3px;
+}
+
+.setting-help b {
+  color: var(--text);
+}
+
+.settings > .setting + .setting,
+.settings > * + .setting-block,
+.settings > .setting-block + * {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.switch {
+  flex-shrink: 0;
+  width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+
+.switch span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.switch.on {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+}
+
+.switch.on span {
+  transform: translateX(22px);
+  background: #fff;
+}
+
+.seg {
+  display: flex;
+  gap: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.seg button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  padding: 9px 6px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.seg button.on {
+  background: var(--text);
+  color: var(--bg);
+}

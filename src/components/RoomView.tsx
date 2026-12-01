@@ -499,57 +499,147 @@ function HostSettings({
 }) {
   const { room } = state;
   const set = (patch: Record<string, unknown>) => act("host", { action: "settings", ...patch }, "Saved");
+  const people = Math.max(state.guests.length, 1);
+  const votesFor = (ratio: number) => Math.max(1, Math.ceil(people * ratio));
+  const skipOptions = [
+    { ratio: 0.34, label: "A third" },
+    { ratio: 0.5, label: "Half" },
+    { ratio: 0.75, label: "Most" },
+    { ratio: 1, label: "Everyone" },
+  ];
+  // Older sessions may hold 0.6; show it as the nearest option.
+  const currentSkip = skipOptions.reduce((best, o) =>
+    Math.abs(o.ratio - room.skip_ratio) < Math.abs(best.ratio - room.skip_ratio) ? o : best,
+  );
+  const needed = votesFor(room.skip_ratio);
+
   return (
     <>
       <h2>Host controls</h2>
-      <section className="card settings">
-        <label>
-          <span>Requests &amp; voting</span>
-          <button className="btn small" onClick={() => set({ voting_open: !room.voting_open })}>
-            {room.voting_open ? "On · pause" : "Paused · resume"}
-          </button>
-        </label>
-        {room.provider === "youtube" && (
-          <label>
-            <span>Data saver (small player)</span>
-            <button className="btn small" onClick={() => set({ data_saver: !room.data_saver })}>
-              {room.data_saver ? "On · turn off" : "Off · turn on"}
-            </button>
-          </label>
-        )}
-        <label>
-          <span>Mode</span>
-          <select value={room.mode} onChange={(e) => set({ mode: e.target.value })}>
-            <option value="car">Car</option>
-            <option value="party">Party</option>
-          </select>
-        </label>
-        <label>
-          <span>Skip when</span>
-          <select value={String(room.skip_ratio)} onChange={(e) => set({ skip_ratio: Number(e.target.value) })}>
-            <option value="0.34">a third vote skip</option>
-            <option value="0.5">half vote skip</option>
-            <option value="0.6">60% vote skip</option>
-            <option value="0.75">three quarters vote skip</option>
-            <option value="1">everyone votes skip</option>
-          </select>
-        </label>
-        <label>
-          <span>Requests waiting per person</span>
-          <select
-            value={String(room.max_pending_per_guest)}
-            onChange={(e) => set({ max_pending_per_guest: Number(e.target.value) })}
+      <section className="card settings stack">
+        <div className="setting">
+          <div className="grow">
+            <div className="setting-title">Let guests add songs and vote</div>
+            <div className="setting-help">
+              {room.voting_open
+                ? "On. Everyone can request songs and vote."
+                : "Paused. Guests can't add songs. What's already lined up still plays."}
+            </div>
+          </div>
+          <button
+            className={`switch${room.voting_open ? " on" : ""}`}
+            role="switch"
+            aria-checked={room.voting_open}
+            aria-label="Let guests add songs and vote"
+            onClick={() => set({ voting_open: !room.voting_open })}
           >
-            {[1, 2, 3, 5].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
+            <span />
+          </button>
+        </div>
+
+        {room.provider === "youtube" && (
+          <div className="setting">
+            <div className="grow">
+              <div className="setting-title">Save mobile data</div>
+              <div className="setting-help">
+                {room.data_saver
+                  ? "On. Small video player, low quality. Best in the car."
+                  : "Off. Big, sharp video. Best on Wi-Fi with a TV."}
+              </div>
+            </div>
+            <button
+              className={`switch${room.data_saver ? " on" : ""}`}
+              role="switch"
+              aria-checked={room.data_saver}
+              aria-label="Save mobile data"
+              onClick={() => set({ data_saver: !room.data_saver })}
+            >
+              <span />
+            </button>
+          </div>
+        )}
+
+        <div className="setting-block">
+          <div className="setting-title">How many people must vote to skip a song?</div>
+          <div className="seg">
+            {skipOptions.map((o) => (
+              <button
+                key={o.ratio}
+                className={o === currentSkip ? "on" : ""}
+                onClick={() => set({ skip_ratio: o.ratio })}
+              >
+                {o.label}
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+          <div className="setting-help">
+            With {people} {people === 1 ? "person" : "people"} here now, a song is skipped after{" "}
+            <b>
+              {needed} skip vote{needed === 1 ? "" : "s"}
+            </b>
+            . You can always skip straight away with ⏭ Skip now.
+          </div>
+        </div>
+
+        <div className="setting-block">
+          <div className="setting-title">How many songs can each person have waiting?</div>
+          <div className="seg">
+            {[1, 2, 3, 5].map((n) => (
+              <button
+                key={n}
+                className={room.max_pending_per_guest === n ? "on" : ""}
+                onClick={() => set({ max_pending_per_guest: n })}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <div className="setting-help">
+            Stops one person filling the list. Once one of their songs plays, they can add another. You (the host) have
+            no limit.
+          </div>
+        </div>
+
+        <div className="setting-block">
+          <div className="setting-title">Quick setup</div>
+          <div className="seg">
+            <button
+              className={room.mode === "car" ? "on" : ""}
+              onClick={() =>
+                set({
+                  mode: "car",
+                  skip_ratio: 0.5,
+                  max_pending_per_guest: 2,
+                  ...(room.provider === "youtube" ? { data_saver: true } : {}),
+                })
+              }
+            >
+              🚗 Car
+            </button>
+            <button
+              className={room.mode === "party" ? "on" : ""}
+              onClick={() =>
+                set({
+                  mode: "party",
+                  skip_ratio: 0.75,
+                  max_pending_per_guest: 1,
+                  ...(room.provider === "youtube" ? { data_saver: false } : {}),
+                })
+              }
+            >
+              🎉 Party
+            </button>
+          </div>
+          <div className="setting-help">
+            Car: half the car skips a song, 2 songs each
+            {room.provider === "youtube" ? ", data saver on" : ""}. Party: most of the room skips, 1 song each
+            {room.provider === "youtube" ? ", big player" : ""}. You can still change anything above.
+          </div>
+        </div>
+
         <button
           className="btn block danger"
-          style={{ marginTop: 12 }}
+          style={{ marginTop: 8 }}
           onClick={() => {
             if (confirm("End this session for everyone?")) act("host", { action: "end" });
           }}
