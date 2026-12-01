@@ -5,7 +5,14 @@ import { GENRES, type QueueItem, type RoomState } from "@/lib/shared";
 import YouTubeHost from "./YouTubeHost";
 
 type Invite = { joinUrl: string; qrSvg: string; displayUrl: string };
-type Track = { id: string; name: string; artists: string; image: string | null; duration_ms: number };
+type Track = {
+  id: string;
+  name: string;
+  artists: string;
+  image: string | null;
+  duration_ms: number;
+  kind?: "audio" | "video";
+};
 type Status = "loading" | "join" | "ready" | "notfound" | "offline";
 
 const POLL_MS = 3000;
@@ -461,6 +468,7 @@ function Search({
               <div className="grow">
                 <div className="title">{t.name}</div>
                 <div className="sub">
+                  {t.kind === "audio" && <span className="audio-tag">AUDIO · LOW DATA</span>}
                   {t.artists} · {fmt(t.duration_ms)}
                 </div>
               </div>
@@ -502,6 +510,14 @@ function HostSettings({
             {room.voting_open ? "On · pause" : "Paused · resume"}
           </button>
         </label>
+        {room.provider === "youtube" && (
+          <label>
+            <span>Data saver (small player)</span>
+            <button className="btn small" onClick={() => set({ data_saver: !room.data_saver })}>
+              {room.data_saver ? "On · turn off" : "Off · turn on"}
+            </button>
+          </label>
+        )}
         <label>
           <span>Mode</span>
           <select value={room.mode} onChange={(e) => set({ mode: e.target.value })}>

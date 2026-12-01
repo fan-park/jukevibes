@@ -397,6 +397,7 @@ export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
       mode: room.mode,
       provider: room.provider,
       skip_signal: !!np && room.last_skipped_track_id === np.id,
+      data_saver: room.data_saver,
       host_display_name: room.host_display_name,
       voting_open: room.voting_open,
       skip_ratio: room.skip_ratio,

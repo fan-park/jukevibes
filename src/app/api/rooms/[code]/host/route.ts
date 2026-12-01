@@ -35,6 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     case "settings": {
       const updates: Record<string, unknown> = {};
       if (typeof body.voting_open === "boolean") updates.voting_open = body.voting_open;
+      if (typeof body.data_saver === "boolean") updates.data_saver = body.data_saver;
       if (body.mode === "car" || body.mode === "party") updates.mode = body.mode;
       const ratio = Number(body.skip_ratio);
       if (Number.isFinite(ratio) && ratio > 0 && ratio <= 1) updates.skip_ratio = ratio;

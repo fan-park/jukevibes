@@ -67,6 +67,7 @@ export type Room = {
   name: string;
   mode: "car" | "party";
   provider: "spotify" | "youtube";
+  data_saver: boolean;
   host_display_name: string | null;
   skip_ratio: number;
   max_pending_per_guest: number;

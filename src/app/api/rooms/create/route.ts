@@ -22,6 +22,8 @@ export async function GET(req: Request) {
         name: `${hostName.split(" ")[0]}'s ${mode === "party" ? "party" : "ride"}`,
         mode,
         provider: "youtube",
+        // Cars run on mobile data; parties are usually on Wi-Fi with a TV.
+        data_saver: mode === "car",
         host_display_name: hostName,
         skip_ratio: mode === "party" ? 0.6 : 0.5,
         max_pending_per_guest: mode === "party" ? 1 : 2,

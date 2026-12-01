@@ -24,6 +24,14 @@ function durationMs(iso: string | undefined): number {
   return (((d * 24 + h) * 60 + min) * 60 + s) * 1000;
 }
 
+/**
+ * "Artist - Topic" channels are YouTube Music's own catalogue uploads: the song over a still
+ * album cover. Like "Official Audio" uploads, a still image streams at a tiny bitrate.
+ */
+function isAudioUpload(channel: string, title: string): boolean {
+  return /\s-\sTopic$/i.test(channel) || /\b(official\s+)?audio\b|\blyric(s)?\b|\bvisuali[sz]er\b/i.test(title);
+}
+
 function cleanChannel(name: string): string {
   return name.replace(/\s*-\s*Topic$/i, "").replace(/VEVO$/i, "").trim();
 }
@@ -45,13 +53,14 @@ export async function ytVideos(ids: string[]): Promise<Track[]> {
   const body = await call("videos", { part: "snippet,contentDetails,status", id: ids.slice(0, 50).join(","), maxResults: "50" });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const items: any[] = body?.items ?? [];
-  const byId = new Map(
+  const byId = new Map<string, Track>(
     items
       .filter((v) => v?.status?.embeddable !== false && v?.status?.privacyStatus !== "private")
       .filter((v) => v?.snippet?.liveBroadcastContent === "none" || !v?.snippet?.liveBroadcastContent)
       .map((v) => [
         v.id as string,
         {
+          kind: isAudioUpload(v.snippet?.channelTitle ?? "", v.snippet?.title ?? "") ? "audio" : "video",
           id: v.id as string,
           uri: v.id as string,
           name: (v.snippet?.title as string) ?? "Untitled",
@@ -61,8 +70,9 @@ export async function ytVideos(ids: string[]): Promise<Track[]> {
         } satisfies Track,
       ]),
   );
-  // Keep the search ranking order.
-  return ids.map((id) => byId.get(id)).filter((t): t is Track => !!t && t.duration_ms > 0);
+  // Keep YouTube's relevance order, but put data-light audio uploads first.
+  const ordered = ids.map((id) => byId.get(id)).filter((t): t is Track => !!t && t.duration_ms > 0);
+  return [...ordered.filter((t) => t.kind === "audio"), ...ordered.filter((t) => t.kind !== "audio")];
 }
 
 export async function ytSearch(query: string): Promise<Track[]> {

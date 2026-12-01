@@ -106,6 +106,8 @@ export type Track = {
   artists: string;
   image: string | null;
   duration_ms: number;
+  /** YouTube only: "audio" = YouTube Music upload (Artist - Topic) or official audio, uses far less data. */
+  kind?: "audio" | "video";
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

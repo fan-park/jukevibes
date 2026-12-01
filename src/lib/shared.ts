@@ -43,6 +43,8 @@ export type RoomState = {
     provider: "spotify" | "youtube";
     /** YouTube rooms: the room voted (or the host chose) to skip the current video. */
     skip_signal: boolean;
+    /** YouTube rooms: keep the player small so YouTube streams at low quality. */
+    data_saver: boolean;
     host_display_name: string | null;
     voting_open: boolean;
     skip_ratio: number;

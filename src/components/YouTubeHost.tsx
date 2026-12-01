@@ -187,7 +187,12 @@ export default function YouTubeHost({
 
   return (
     <section className="card stack" style={{ marginTop: 16 }}>
-      <div className="yt-frame" ref={mount} />
+      <div className={`yt-frame${state.room.data_saver ? " saver" : ""}`} ref={mount} />
+      {state.room.data_saver && (
+        <p className="muted small" style={{ margin: 0 }}>
+          📉 Data saver on: small player so YouTube streams at low quality. Turn it off in Host controls for a TV.
+        </p>
+      )}
       {!started ? (
         <button className="btn primary block" disabled={!ready} onClick={start}>
           {ready ? "▶ Start the music" : "Loading player…"}
