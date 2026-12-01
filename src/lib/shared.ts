@@ -40,6 +40,9 @@ export type RoomState = {
     code: string;
     name: string;
     mode: "car" | "party";
+    provider: "spotify" | "youtube";
+    /** YouTube rooms: the room voted (or the host chose) to skip the current video. */
+    skip_signal: boolean;
     host_display_name: string | null;
     voting_open: boolean;
     skip_ratio: number;

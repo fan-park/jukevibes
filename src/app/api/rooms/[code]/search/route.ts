@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireGuest } from "@/lib/server";
-import { searchTracks } from "@/lib/spotify";
+import { searchFor } from "@/lib/music";
+import { YouTubeQuotaError } from "@/lib/youtube";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +13,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 100);
   if (q.length < 2) return NextResponse.json({ tracks: [] });
   try {
-    return NextResponse.json({ tracks: await searchTracks(auth.room.id, q) });
+    return NextResponse.json({ tracks: await searchFor(auth.room, q) });
   } catch (err) {
     console.error(err);
-    return jsonError(502, "Spotify search isn't working right now");
+    if (err instanceof YouTubeQuotaError) {
+      return jsonError(503, "YouTube search has hit its daily limit. Songs already searched today still work.");
+    }
+    return jsonError(502, `${auth.room.provider === "youtube" ? "YouTube" : "Spotify"} search isn't working right now`);
   }
 }

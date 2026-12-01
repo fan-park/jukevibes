@@ -28,10 +28,29 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       <div className="divider">or</div>
 
+      <form className="card stack" action="/api/rooms/create" method="get">
+        <div className="title">Host with YouTube · free</div>
+        <p className="sub" style={{ whiteSpace: "normal" }}>
+          No account needed. Your phone, laptop or TV becomes the player, so keep it open and on.
+        </p>
+        <input className="input" name="name" placeholder="Your name" maxLength={24} autoComplete="given-name" />
+        <div className="row">
+          <button className="btn primary grow" name="mode" value="car">
+            🚗 Car
+          </button>
+          <button className="btn primary grow" name="mode" value="party">
+            🎉 Party
+          </button>
+        </div>
+      </form>
+
+      <div className="divider">or</div>
+
       <section className="card stack">
         <div className="title">Host with your Spotify</div>
         <p className="sub" style={{ whiteSpace: "normal" }}>
-          Needs Spotify Premium, with Spotify open and playing on your phone.
+          Plays through your Spotify app, even with your phone locked. Needs Premium, and for now only invited
+          Spotify accounts can host.
         </p>
         <div className="row">
           <a className="btn primary grow" href="/api/auth/login?mode=car">

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, jsonError, readJson, requireGuest } from "@/lib/server";
-import { getTrack } from "@/lib/spotify";
+import { trackFor, validTrackId } from "@/lib/music";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
   if (!room.voting_open && !guest.is_host) return jsonError(403, "The host has paused requests");
 
   const trackId = String((await readJson(req)).trackId ?? "");
-  if (!/^[A-Za-z0-9]{10,40}$/.test(trackId)) return jsonError(400, "Unknown song");
+  if (!validTrackId(room, trackId)) return jsonError(400, "Unknown song");
 
   // Already requested? Count it as an upvote instead of a duplicate.
   const { data: dup } = await db()
@@ -46,8 +46,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     }
   }
 
-  const track = await getTrack(room.id, trackId);
-  if (!track) return jsonError(400, "Couldn't find that song on Spotify");
+  let track;
+  try {
+    track = await trackFor(room, trackId);
+  } catch (err) {
+    console.error(err);
+    track = null;
+  }
+  if (!track) return jsonError(400, "Couldn't find that song");
 
   const { data, error } = await db()
     .from("requests")

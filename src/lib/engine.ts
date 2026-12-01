@@ -1,6 +1,7 @@
 import "server-only";
 import { db, type Guest, type NowPlaying, type Room } from "./server";
-import { addToQueue, currentlyPlaying, searchTracks, skipNext } from "./spotify";
+import { addToQueue, currentlyPlaying, skipNext } from "./spotify";
+import { genreTracks } from "./music";
 import type { QueueItem, RoomState } from "./shared";
 
 /** Lock in the next song when this much of the current song is left. */
@@ -113,8 +114,7 @@ async function genreFallback(room: Room): Promise<RequestRow | null> {
   const seen = new Set<string>(((recent ?? []) as { track_id: string }[]).map((r) => r.track_id));
   if (room.now_playing) seen.add(room.now_playing.id);
 
-  const offset = Math.floor(Math.random() * 5) * 10;
-  const tracks = (await searchTracks(room.id, `genre:"${top}"`, offset)).filter((t) => !seen.has(t.id));
+  const tracks = (await genreTracks(room, top)).filter((t) => !seen.has(t.id));
   const track = tracks[Math.floor(Math.random() * tracks.length)];
   if (!track) return null;
 
@@ -157,15 +157,121 @@ export async function tick(room: Room): Promise<Room> {
     p_interval_seconds: 4,
   });
   if (claimError || !claimed) return room;
+  return room.provider === "youtube" ? tickPlayerRoom(room) : tickSpotify(room);
+}
 
+/** Clears a locked request that has been waiting too long (e.g. the host cleared their queue). */
+async function checkLock(room: Room, nowIso: string): Promise<string | null> {
+  const lockedId = room.locked_request_id;
+  if (!lockedId) return null;
+  const { data: locked } = await db().from("requests").select("status, queued_at").eq("id", lockedId).maybeSingle();
+  const stale =
+    locked?.status === "queued" &&
+    locked.queued_at &&
+    Date.now() - new Date(locked.queued_at).getTime() > LOCK_TIMEOUT_MS;
+  if (stale) await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", lockedId);
+  return !locked || locked.status !== "queued" || stale ? null : lockedId;
+}
+
+/**
+ * YouTube rooms: the host's page is the player and reports progress. Near the end of a
+ * song we lock in the winner so everyone sees "up next"; the host page then asks
+ * /advance for it when the video ends.
+ */
+async function tickPlayerRoom(room: Room): Promise<Room> {
+  try {
+    const nowIso = new Date().toISOString();
+    let lockedId = await checkLock(room, nowIso);
+    const np = room.now_playing;
+    const fresh = np && Date.now() - new Date(np.fetched_at).getTime() < 60_000;
+    if (np && fresh && np.is_playing && !lockedId && room.voting_open && np.duration_ms > 0) {
+      const progress = np.progress_ms + (Date.now() - new Date(np.fetched_at).getTime());
+      if (np.duration_ms - progress < LOCK_WINDOW_MS) {
+        const next = await pickNext(room);
+        if (next) {
+          await db().from("requests").update({ status: "queued", queued_at: nowIso }).eq("id", next.id);
+          lockedId = next.id;
+        }
+      }
+    }
+    const updates = { locked_request_id: lockedId, last_active_at: nowIso };
+    await db().from("rooms").update(updates).eq("id", room.id);
+    return { ...room, ...updates };
+  } catch (err) {
+    console.error("tick failed", room.code, err);
+    return room;
+  }
+}
+
+/**
+ * Host page asks for the next song when a video ends or is skipped. Returns the locked-in
+ * winner, or picks one now. Marks it played and makes it the room's now-playing.
+ */
+export async function advance(room: Room): Promise<NowPlaying | null> {
+  const nowIso = new Date().toISOString();
+  let next: RequestRow | null = null;
+  if (room.locked_request_id) {
+    const { data } = await db()
+      .from("requests")
+      .select("*")
+      .eq("id", room.locked_request_id)
+      .eq("status", "queued")
+      .maybeSingle();
+    next = (data as RequestRow | null) ?? null;
+  }
+  if (!next) next = await pickNext(room);
+
+  if (!next) {
+    await db()
+      .from("rooms")
+      .update({ now_playing: null, locked_request_id: null, last_skipped_track_id: null })
+      .eq("id", room.id);
+    return null;
+  }
+
+  await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", next.id);
+  const nowPlaying: NowPlaying = {
+    id: next.track_id,
+    uri: next.uri,
+    name: next.name,
+    artists: next.artists,
+    image: next.image,
+    duration_ms: next.duration_ms ?? 0,
+    progress_ms: 0,
+    is_playing: true,
+    fetched_at: nowIso,
+  };
+  await db()
+    .from("rooms")
+    .update({ now_playing: nowPlaying, locked_request_id: null, last_skipped_track_id: null, last_active_at: nowIso })
+    .eq("id", room.id);
+  return nowPlaying;
+}
+
+/** Progress report from the host's player. */
+export async function reportPlayer(
+  room: Room,
+  report: { videoId: string; positionMs: number; durationMs: number; playing: boolean },
+) {
+  const np = room.now_playing;
+  if (!np || np.id !== report.videoId) return;
+  const updated: NowPlaying = {
+    ...np,
+    progress_ms: Math.max(0, Math.round(report.positionMs)),
+    duration_ms: report.durationMs > 0 ? Math.round(report.durationMs) : np.duration_ms,
+    is_playing: report.playing,
+    fetched_at: new Date().toISOString(),
+  };
+  await db().from("rooms").update({ now_playing: updated }).eq("id", room.id);
+}
+
+async function tickSpotify(room: Room): Promise<Room> {
   try {
     const playing = await currentlyPlaying(room.id);
     const nowIso = new Date().toISOString();
     const nowPlaying: NowPlaying | null = playing
       ? { ...playing.track, progress_ms: playing.progress_ms, is_playing: playing.is_playing, fetched_at: nowIso }
       : null;
-
-    let lockedId = room.locked_request_id;
 
     if (playing && playing.track.id !== room.now_playing?.id) {
       // A new song started. If it was one we queued, mark it played.
@@ -177,21 +283,7 @@ export async function tick(room: Room): Promise<Room> {
         .eq("track_id", playing.track.id);
     }
 
-    if (lockedId) {
-      const { data: locked } = await db()
-        .from("requests")
-        .select("status, queued_at")
-        .eq("id", lockedId)
-        .maybeSingle();
-      const stale =
-        locked?.status === "queued" &&
-        locked.queued_at &&
-        Date.now() - new Date(locked.queued_at).getTime() > LOCK_TIMEOUT_MS;
-      if (stale) {
-        await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", lockedId);
-      }
-      if (!locked || locked.status !== "queued" || stale) lockedId = null;
-    }
+    let lockedId = await checkLock(room, nowIso);
 
     if (playing && playing.is_playing && !lockedId && room.voting_open) {
       const remaining = playing.track.duration_ms - playing.progress_ms;
@@ -236,6 +328,8 @@ export async function voteSkip(room: Room, guest: Guest): Promise<{ skipped: boo
 export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
   const { data: claimed } = await db().rpc("claim_skip", { p_room_id: room.id, p_track_id: trackId });
   if (!claimed) return false;
+  // YouTube rooms: the host's player sees the skip signal on its next poll and advances.
+  if (room.provider === "youtube") return true;
   await skipNext(room.id);
   // Let the next poll re-read Spotify straight away.
   await db().from("room_secrets").update({ last_tick_at: null }).eq("room_id", room.id);
@@ -301,6 +395,8 @@ export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
       code: room.code,
       name: room.name,
       mode: room.mode,
+      provider: room.provider,
+      skip_signal: !!np && room.last_skipped_track_id === np.id,
       host_display_name: room.host_display_name,
       voting_open: room.voting_open,
       skip_ratio: room.skip_ratio,

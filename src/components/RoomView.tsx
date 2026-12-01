@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GENRES, type QueueItem, type RoomState } from "@/lib/shared";
+import YouTubeHost from "./YouTubeHost";
 
 type Invite = { joinUrl: string; qrSvg: string; displayUrl: string };
 type Track = { id: string; name: string; artists: string; image: string | null; duration_ms: number };
@@ -143,6 +144,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
           <img src="/icon.svg" alt="" />
           <span className="title">{room.name}</span>
         </div>
+        <span className="pill">{room.provider === "youtube" ? "YouTube" : "Spotify"}</span>
         <span className="pill">{room.code}</span>
       </div>
 
@@ -158,6 +160,10 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
           </div>
           <ShareButtons code={room.code} roomName={room.name} flash={flash} />
         </section>
+      )}
+
+      {me.is_host && room.provider === "youtube" && (
+        <YouTubeHost base={base} state={state} receivedAt={receivedAt} refresh={refresh} flash={flash} />
       )}
 
       <h2>Now playing</h2>
@@ -194,9 +200,13 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         </section>
       ) : (
         <section className="card muted">
-          {me.is_host
-            ? "Nothing playing. Open Spotify on your phone and press play. Jukevibe takes it from there."
-            : "Nothing playing yet. Waiting for the host to press play."}
+          {room.provider === "youtube"
+            ? me.is_host
+              ? "Nothing playing. Tap Start the music above, then request a song or pick a genre."
+              : "Nothing playing yet. Request a song or pick a genre below to get things going."
+            : me.is_host
+              ? "Nothing playing. Open Spotify on your phone and press play. Jukevibe takes it from there."
+              : "Nothing playing yet. Waiting for the host to press play."}
         </section>
       )}
 
@@ -533,8 +543,9 @@ function HostSettings({
         </button>
       </section>
       <p className="muted small">
-        Keep Spotify playing on your phone. Jukevibe adds the winning song to your Spotify queue about 25 seconds before
-        each song ends, as long as someone has this page open.
+        {room.provider === "youtube"
+          ? "This screen is the player: keep it open and on. The winning song plays when the current one ends."
+          : "Keep Spotify playing on your phone. Jukevibe adds the winning song to your Spotify queue about 25 seconds before each song ends."}
       </p>
     </>
   );

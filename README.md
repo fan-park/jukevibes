@@ -20,6 +20,17 @@ No app or Spotify account needed for guests.
   songs that have waited a while. Net-negative songs are passed over.
 - **Skips:** a song is skipped when a share of active guests (host setting, default half) votes skip.
 
+## Providers
+
+- **Spotify** — the host logs in; Jukevibe drives the host's Spotify app via the Web API
+  (queue + skip). Works with the phone locked. Limited to allowlisted hosts in Development Mode.
+- **YouTube** — no login; the host's page embeds the YouTube player and *is* the speaker, so it
+  must stay open and visible. Search uses the YouTube Data API (default quota is about 100
+  searches/day per project), so results are cached in `search_cache` for 7 days.
+
+A Supabase `pg_cron` job calls `/api/cron/tick` every 5 s while any session is active, so the
+engine runs even when no page is open.
+
 ## Stack
 
 Next.js (App Router) on Vercel, Supabase Postgres. All database access is server-side with the
