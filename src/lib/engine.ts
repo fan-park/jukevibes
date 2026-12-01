@@ -430,6 +430,7 @@ export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
             name: lockedRow.name,
             artists: lockedRow.artists,
             image: lockedRow.image,
+            duration_ms: lockedRow.duration_ms,
             requested_by: lockedRow.guest_id ? names.get(lockedRow.guest_id) ?? "Someone" : null,
           }
         : null,

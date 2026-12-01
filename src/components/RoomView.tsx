@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GENRES, type QueueItem, type RoomState } from "@/lib/shared";
 import YouTubeHost from "./YouTubeHost";
+import { liveClient } from "@/lib/live";
 
 type Invite = { joinUrl: string; qrSvg: string; displayUrl: string };
 type Track = {
@@ -15,7 +16,14 @@ type Track = {
 };
 type Status = "loading" | "join" | "ready" | "notfound" | "offline";
 
+/** Without live updates, phones check every few seconds. */
 const POLL_MS = 3000;
+/** With live updates, a slow backup check covers missed pings and keeps "who's here" fresh. */
+const LIVE_POLL_MS = 30_000;
+/** How many songs to show before "Show all". */
+const SHORT_LIST = 5;
+/** Guess for songs whose length we don't know yet. */
+const DEFAULT_SONG_MS = 3.5 * 60_000;
 
 async function api<T = { ok: boolean }>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -52,6 +60,8 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
   const [receivedAt, setReceivedAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -76,18 +86,52 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
 
   useEffect(() => {
     refresh();
-    const poll = setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, POLL_MS);
     const clock = setInterval(() => setNow(Date.now()), 1000);
     const onVisible = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      clearInterval(poll);
       clearInterval(clock);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh]);
+
+  // Backup polling: fast until live updates connect, slow after.
+  useEffect(() => {
+    const poll = setInterval(
+      () => {
+        if (document.visibilityState === "visible") refresh();
+      },
+      live ? LIVE_POLL_MS : POLL_MS,
+    );
+    return () => clearInterval(poll);
+  }, [refresh, live]);
+
+  // Live updates: the database pings jv:<CODE> whenever something changes; we re-fetch once.
+  useEffect(() => {
+    const sb = liveClient();
+    if (!sb) return;
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const channel = sb
+      .channel(`jv:${code}`)
+      .on("broadcast", { event: "update" }, () => {
+        // One change can send a few pings in a row; fetch once.
+        if (pending) return;
+        pending = setTimeout(() => {
+          pending = null;
+          refresh();
+        }, 250);
+      })
+      .subscribe((status) => {
+        const ok = status === "SUBSCRIBED";
+        setLive(ok);
+        if (ok) refresh();
+      });
+    return () => {
+      if (pending) clearTimeout(pending);
+      setLive(false);
+      sb.removeChannel(channel);
+    };
+  }, [code, refresh]);
 
   const act = useCallback(
     async (path: string, body: unknown, success?: string) => {
@@ -131,6 +175,17 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
 
   const { room, me, now_playing: np } = state;
   const progress = np ? Math.min(np.duration_ms, np.progress_ms + (np.is_playing ? now - receivedAt : 0)) : 0;
+  const nowLeft = np ? Math.max(0, np.duration_ms - progress) : 0;
+  const upNextMs = state.up_next ? state.up_next.duration_ms || DEFAULT_SONG_MS : 0;
+  /** Rough minutes until queue item i starts. */
+  const etaMin = (i: number) => {
+    let ms = nowLeft + upNextMs;
+    for (let k = 0; k < i; k++) ms += state.queue[k].duration_ms || DEFAULT_SONG_MS;
+    return Math.max(1, Math.round(ms / 60_000));
+  };
+  const myIndex = state.queue.findIndex((q) => q.mine);
+  const visibleQueue = showAll ? state.queue : state.queue.slice(0, SHORT_LIST);
+  const hiddenCount = state.queue.length - visibleQueue.length;
 
   if (room.ended) {
     return (
@@ -154,6 +209,24 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         <span className="pill">{room.provider === "youtube" ? "YouTube" : "Spotify"}</span>
         <span className="pill">{room.code}</span>
       </div>
+
+      {np && (
+        <div className="mini" role="region" aria-label="Now playing">
+          <Art src={np.image} />
+          <div className="grow">
+            <div className="title">{np.name}</div>
+            <div className="sub">{np.artists}</div>
+          </div>
+          <button
+            className={`btn small${state.skip.mine ? " danger" : ""}`}
+            onClick={() => act("skip", {}, state.skip.mine ? "Skip vote removed" : "Voted to skip")}
+            aria-label="Vote to skip"
+          >
+            👎 {state.skip.votes}/{state.skip.needed}
+          </button>
+          <div className="mini-progress" style={{ width: `${np.duration_ms ? (progress / np.duration_ms) * 100 : 0}%` }} />
+        </div>
+      )}
 
       {me.is_host && invite && (
         <section className="card stack" style={{ marginTop: 16 }}>
@@ -241,25 +314,56 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         onRequest={(t) => act("requests", { trackId: t.id }, `Requested ${t.name}`)}
       />
 
-      <h2>Vote on what&apos;s next</h2>
+      <h2>
+        Vote on what&apos;s next{state.queue.length > 0 ? ` · ${state.queue.length} song${state.queue.length === 1 ? "" : "s"}` : ""}
+      </h2>
+      {myIndex >= 0 && (
+        <div className="mine-banner">
+          🎵 Your song <b>{state.queue[myIndex].name}</b> is <b>#{myIndex + 1}</b> in line · about{" "}
+          {etaMin(myIndex)} min
+        </div>
+      )}
       <section className="card">
         {state.queue.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
             No requests yet. Search above to add one{state.genres.length ? ", or the top genre picks." : "."}
           </p>
         ) : (
-          <ul className="list">
-            {state.queue.map((q, i) => (
-              <QueueRow
-                key={q.id}
-                item={q}
-                first={i === 0}
-                isHost={me.is_host}
-                onVote={(value) => act("vote", { requestId: q.id, value })}
-                onRemove={() => act("host", { action: "remove", requestId: q.id }, "Removed")}
-              />
-            ))}
-          </ul>
+          <>
+            <ul className="list">
+              {visibleQueue.map((q, i) => (
+                <QueueRow
+                  key={q.id}
+                  item={q}
+                  position={i + 1}
+                  first={i === 0}
+                  isHost={me.is_host}
+                  onVote={(value) => act("vote", { requestId: q.id, value })}
+                  onRemove={() => act("host", { action: "remove", requestId: q.id }, "Removed")}
+                />
+              ))}
+              {!showAll && myIndex >= SHORT_LIST && (
+                <>
+                  <li className="gap" aria-hidden>
+                    ⋯
+                  </li>
+                  <QueueRow
+                    item={state.queue[myIndex]}
+                    position={myIndex + 1}
+                    first={false}
+                    isHost={me.is_host}
+                    onVote={(value) => act("vote", { requestId: state.queue[myIndex].id, value })}
+                    onRemove={() => act("host", { action: "remove", requestId: state.queue[myIndex].id }, "Removed")}
+                  />
+                </>
+              )}
+            </ul>
+            {state.queue.length > SHORT_LIST && (
+              <button className="btn small block" style={{ marginTop: 10 }} onClick={() => setShowAll((v) => !v)}>
+                {showAll ? "Show top 5 only" : `Show all ${state.queue.length} songs (${hiddenCount} more)`}
+              </button>
+            )}
+          </>
         )}
       </section>
 
@@ -353,19 +457,22 @@ function ShareButtons({ code, roomName, flash }: { code: string; roomName: strin
 
 function QueueRow({
   item,
+  position,
   first,
   isHost,
   onVote,
   onRemove,
 }: {
   item: QueueItem;
+  position: number;
   first: boolean;
   isHost: boolean;
   onVote: (value: -1 | 0 | 1) => void;
   onRemove: () => void;
 }) {
   return (
-    <li>
+    <li className={item.mine ? "is-mine" : undefined}>
+      <span className="pos">{position}</span>
       <Art src={item.image} />
       <div className="grow">
         <div className="title">{item.name}</div>

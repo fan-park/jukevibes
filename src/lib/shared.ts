@@ -62,7 +62,14 @@ export type RoomState = {
     is_playing: boolean;
     fetched_at: string;
   } | null;
-  up_next: { id: string; name: string; artists: string; image: string | null; requested_by: string | null } | null;
+  up_next: {
+    id: string;
+    name: string;
+    artists: string;
+    image: string | null;
+    duration_ms: number | null;
+    requested_by: string | null;
+  } | null;
   queue: QueueItem[];
   skip: { votes: number; needed: number; mine: boolean };
   genres: { genre: string; votes: number }[];
