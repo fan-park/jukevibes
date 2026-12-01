@@ -385,18 +385,17 @@ function QueueRow({
       <div className="votes">
         <button
           className={`vote up${item.my_vote === 1 ? " on" : ""}`}
-          aria-label="Vote up"
+          aria-label={`Vote up, ${item.ups} so far`}
           onClick={() => onVote(item.my_vote === 1 ? 0 : 1)}
         >
-          ▲
+          👍 {item.ups}
         </button>
-        <span className="score">{item.score}</span>
         <button
           className={`vote down${item.my_vote === -1 ? " on" : ""}`}
-          aria-label="Vote down"
+          aria-label={`Vote down, ${item.downs} so far`}
           onClick={() => onVote(item.my_vote === -1 ? 0 : -1)}
         >
-          ▼
+          👎 {item.downs}
         </button>
       </div>
     </li>

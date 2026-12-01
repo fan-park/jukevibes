@@ -281,13 +281,15 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .vote {
-  width: 40px;
+  min-width: 56px;
   height: 34px;
+  padding: 0 8px;
+  white-space: nowrap;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel-2);
