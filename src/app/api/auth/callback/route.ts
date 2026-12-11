@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { appUrl, db, newRoomCode, randomToken, setGuestCookie, sha256 } from "@/lib/server";
-import { exchangeCode, getMe, sealToken } from "@/lib/spotify";
+import { SpotifyError, exchangeCode, getMe, sealToken } from "@/lib/spotify";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +29,13 @@ export async function GET(req: Request) {
     me = await getMe(tokens.access_token);
   } catch (err) {
     console.error(err);
-    return fail(
-      "Spotify didn't accept the login. In Development Mode, the host's Spotify account must be added under User Management.",
-    );
+    // Until Spotify approves Jukevibe for its Business tier, only accounts we add can host (Spotify returns 403).
+    if (err instanceof SpotifyError && err.status === 403) {
+      return fail(
+        "Hosting with Spotify is invite-only for now while Spotify reviews Jukevibe. You can host with YouTube below, or email officialsuperfanhq@gmail.com to be added as a Spotify host.",
+      );
+    }
+    return fail("Spotify didn't accept the login. Please try again in a minute.");
   }
   if (!tokens.refresh_token) return fail("Spotify didn't return a refresh token.");
 

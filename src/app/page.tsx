@@ -71,7 +71,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       </ol>
 
       <p className="footer">
-        <a href="/privacy">Privacy</a> · Jukevibe by Super Fan
+        <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · Jukevibe by Super Fan
+        <br />
+        Uses Spotify and YouTube. Not made by or connected to either.
       </p>
     </main>
   );

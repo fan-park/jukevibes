@@ -656,3 +656,23 @@ h2 {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* Link back to the song on Spotify or YouTube (both require one next to their content). */
+.art-link {
+  display: block;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.source-link {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.source-link:hover {
+  color: var(--text);
+}

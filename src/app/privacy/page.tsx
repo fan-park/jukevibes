@@ -25,9 +25,10 @@ export default function Privacy() {
       <section className="card stack">
         <div className="title">Hosts</div>
         <p className="muted" style={{ margin: 0 }}>
-          Spotify hosts: your Spotify display name and an encrypted Spotify login, used only to see what&apos;s
-          playing and add songs to your queue. It&apos;s deleted when you end the session, or automatically after
-          12 hours without activity. YouTube hosts: just the name you type.
+          Spotify hosts: your Spotify display name, your Spotify user id and an encrypted Spotify login, used only
+          to see what&apos;s playing and add songs to your queue. The login and user id are deleted within an hour
+          of the session ending (when you end it, or after 12 hours without activity), and the whole session,
+          display name included, within 5 days. YouTube hosts: just the name you type.
         </p>
       </section>
 
@@ -35,7 +36,8 @@ export default function Privacy() {
         <div className="title">How long</div>
         <p className="muted" style={{ margin: 0 }}>
           Sessions end automatically after 12 hours of no activity. Everything about a session (names, requests,
-          votes) is deleted 30 days after it ends. To stop abuse we keep short-lived counters keyed to a scrambled
+          votes) is deleted 5 days after it ends for Spotify sessions, and 30 days after it ends for YouTube
+          sessions. To stop abuse we keep short-lived counters keyed to a scrambled
           version of your network address, cleared within a day. We don&apos;t sell or share any of it.
         </p>
       </section>
@@ -49,7 +51,7 @@ export default function Privacy() {
       </section>
 
       <p className="muted small">
-        Questions or a request to delete something: officialsuperfanhq@gmail.com
+        Questions or a request to delete something: officialsuperfanhq@gmail.com · <a href="/terms">Terms</a>
       </p>
     </main>
   );

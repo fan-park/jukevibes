@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GENRES, type QueueItem, type RoomState } from "@/lib/shared";
+import { GENRES, sourceUrl, type QueueItem, type RoomState } from "@/lib/shared";
 import YouTubeHost from "./YouTubeHost";
 import { liveClient } from "@/lib/live";
 
@@ -45,11 +45,30 @@ function fmt(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function Art({ src, big }: { src: string | null; big?: boolean }) {
-  return src ? (
+type Provider = "spotify" | "youtube";
+
+/** Cover art. With a link, tapping it opens the song on Spotify or YouTube. */
+function Art({ src, big, href }: { src: string | null; big?: boolean; href?: string }) {
+  const art = src ? (
     <img className={`art${big ? " big" : ""}`} src={src} alt="" />
   ) : (
     <div className={`art${big ? " big" : ""}`} />
+  );
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="art-link" aria-label="Open this song">
+      {art}
+    </a>
+  ) : (
+    art
+  );
+}
+
+/** "Open in Spotify" / "Watch on YouTube": the link back each song needs. */
+function SourceLink({ provider, trackId }: { provider: Provider; trackId: string }) {
+  return (
+    <a className="source-link" href={sourceUrl(provider, trackId)} target="_blank" rel="noopener noreferrer">
+      {provider === "youtube" ? "Watch on YouTube" : "Open in Spotify"}
+    </a>
   );
 }
 
@@ -213,7 +232,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
 
       {np && (
         <div className="mini" role="region" aria-label="Now playing">
-          <Art src={np.image} />
+          <Art src={np.image} href={sourceUrl(room.provider, np.id)} />
           <div className="grow">
             <div className="title">{np.name}</div>
             <div className="sub">{np.artists}</div>
@@ -251,10 +270,11 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
       {np ? (
         <section className="card">
           <div className="row">
-            <Art src={np.image} big />
+            <Art src={np.image} big href={sourceUrl(room.provider, np.id)} />
             <div className="grow">
               <div className="title">{np.name}</div>
               <div className="sub">{np.artists}</div>
+              <SourceLink provider={room.provider} trackId={np.id} />
               {!np.is_playing && <span className="pill">Paused</span>}
             </div>
           </div>
@@ -295,13 +315,14 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         <>
           <h2>Up next · locked in</h2>
           <section className="card row">
-            <Art src={state.up_next.image} />
+            <Art src={state.up_next.image} href={sourceUrl(room.provider, state.up_next.track_id)} />
             <div className="grow">
               <div className="title">{state.up_next.name}</div>
               <div className="sub">
                 {state.up_next.artists}
                 {state.up_next.requested_by ? ` · ${state.up_next.requested_by}` : " · genre pick"}
               </div>
+              <SourceLink provider={room.provider} trackId={state.up_next.track_id} />
             </div>
           </section>
         </>
@@ -340,6 +361,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                   position={i + 1}
                   first={i === 0}
                   isHost={me.is_host}
+                  provider={room.provider}
                   onVote={(value) => act("vote", { requestId: q.id, value })}
                   onRemove={() => act("host", { action: "remove", requestId: q.id }, "Removed")}
                 />
@@ -354,6 +376,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                     position={myIndex + 1}
                     first={false}
                     isHost={me.is_host}
+                    provider={room.provider}
                     onVote={(value) => act("vote", { requestId: state.queue[myIndex].id, value })}
                     onRemove={() => act("host", { action: "remove", requestId: state.queue[myIndex].id }, "Removed")}
                   />
@@ -422,6 +445,13 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
 
       {me.is_host && <HostSettings state={state} act={act} />}
 
+      <p className="footer">
+        {room.provider === "youtube" ? "Songs and videos from YouTube." : "Music and song details from Spotify."}{" "}
+        Jukevibe isn&apos;t made by or connected to {room.provider === "youtube" ? "YouTube" : "Spotify"}.
+        <br />
+        <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+      </p>
+
       {toast && <div className="toast">{toast}</div>}
     </main>
   );
@@ -478,6 +508,7 @@ function QueueRow({
   position,
   first,
   isHost,
+  provider,
   onVote,
   onRemove,
 }: {
@@ -485,16 +516,18 @@ function QueueRow({
   position: number;
   first: boolean;
   isHost: boolean;
+  provider: Provider;
   onVote: (value: -1 | 0 | 1) => void;
   onRemove: () => void;
 }) {
   return (
     <li className={item.mine ? "is-mine" : undefined}>
       <span className="pos">{position}</span>
-      <Art src={item.image} />
+      <Art src={item.image} href={sourceUrl(provider, item.track_id)} />
       <div className="grow">
         <div className="title">{item.name}</div>
         <div className="sub">{item.artists}</div>
+        <SourceLink provider={provider} trackId={item.track_id} />
         <div className="row small" style={{ gap: 6, marginTop: 4 }}>
           {first && <span className="pill hot">Leading</span>}
           <span className="muted">
@@ -615,13 +648,14 @@ function Search({
         <ul className="list">
           {results.map((t) => (
             <li key={t.id}>
-              <Art src={t.image} />
+              <Art src={t.image} href={sourceUrl(provider, t.id)} />
               <div className="grow">
                 <div className="title">{t.name}</div>
                 <div className="sub">
                   {t.kind === "audio" && <span className="audio-tag">AUDIO · LOW DATA</span>}
                   {t.artists} · {fmt(t.duration_ms)}
                 </div>
+                <SourceLink provider={provider} trackId={t.id} />
               </div>
               <button
                 className="btn small primary"
@@ -871,7 +905,8 @@ function JoinRoom({ code, base, onJoined }: { code: string; base: string; onJoin
         {error && <p className="error">{error}</p>}
       </form>
       <p className="footer">
-        By joining you agree to us keeping your name and votes for this session. <a href="/privacy">Privacy</a>
+        By joining you agree to the <a href="/terms">terms</a> and to us keeping your name and votes for this
+        session. <a href="/privacy">Privacy</a>
       </p>
     </main>
   );

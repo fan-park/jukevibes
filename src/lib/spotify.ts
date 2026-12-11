@@ -77,12 +77,22 @@ export function exchangeCode(code: string) {
   );
 }
 
+/** Spotify answered with an error status; `status` lets callers tell "not allowed yet" (403) apart. */
+export class SpotifyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export async function getMe(accessToken: string): Promise<{ id: string; display_name: string | null }> {
   const res = await fetch(`${API}/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`Spotify /me failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new SpotifyError(`Spotify /me failed: ${res.status} ${await res.text()}`, res.status);
   return (await res.json()) as { id: string; display_name: string | null };
 }
 
