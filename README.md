@@ -35,8 +35,9 @@ engine runs even when no page is open.
 
 - All tables have RLS on with no policies; only the server (secret key) reads or writes.
 - Guests and hosts are identified by a random token in an httpOnly cookie; only its hash is stored.
-- Spotify tokens are AES-256-GCM encrypted with a key derived from `SPOTIFY_CLIENT_SECRET`, wiped
-  when a session ends, and sessions auto-end after 12 h idle. Ended sessions are deleted after 30 days.
+- Spotify tokens are AES-256-GCM encrypted with a key derived from `SPOTIFY_CLIENT_SECRET`. Tokens and
+  the host's Spotify user id are wiped when a session ends, and sessions auto-end after 12 h idle.
+  Ended Spotify sessions are deleted after 5 days (Spotify Developer Policy I.1.2), YouTube ones after 30.
 - The pg_cron scheduler authenticates with a one-time code (`cron_nonces`) per call; no shared secret.
 - Rate limits (`rate_limits` + `rate_hit()`): session creation, joins, wrong codes, requests, votes,
   skips, genre votes and searches. YouTube searches have per-session and overall daily caps.
@@ -53,11 +54,19 @@ Supabase secret key; RLS is on with no policies, so the public key can't read an
 See `.env.example`. `SPOTIFY_CLIENT_SECRET` and `SUPABASE_SECRET_KEY` are secrets — set them in
 Vercel only.
 
-## Spotify Development Mode limits
+## Spotify access tier
 
-The app is in Development Mode: the owner needs Premium, and only accounts added under
-**User Management** in the Spotify dashboard (max 5) can **host**. Guests don't count, because they
-never log in to Spotify. Going public needs Spotify's Extended Quota approval.
+The app is on Spotify's Personal tier (formerly Development Mode): the owner needs Premium, and only
+accounts added under **User Management** in the Spotify dashboard (max 5) can **host**. Guests don't
+count, because they never log in to Spotify. A host who isn't added gets a 403 from Spotify and sees an
+invite-only message pointing to YouTube hosting. Going public needs approval for Spotify's Business tier
+(registered business + business verification), applied for from the Spotify developer dashboard.
+
+What the Business review is likely to check, and where it lives here:
+- Link back to Spotify next to every song and credit line: `SourceLink` / `Art` in `RoomView.tsx`.
+- Personal data deleted within 5 days of disconnecting: `20261211_spotify_data_retention.sql`.
+- Terms and privacy pages: `/terms`, `/privacy`.
+- Free to use, no paywall on Spotify features; not for businesses or venues (see `/terms`).
 
 ## Local dev
 

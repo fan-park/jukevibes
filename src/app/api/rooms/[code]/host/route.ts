@@ -68,10 +68,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     }
     case "end": {
       await db().from("rooms").update({ ended_at: new Date().toISOString() }).eq("id", room.id);
-      // Forget the host's Spotify login straight away.
+      // Forget the host's Spotify login and user id straight away.
       await db()
         .from("room_secrets")
-        .update({ spotify_access_token: null, spotify_refresh_token: null, token_expires_at: null })
+        .update({ spotify_user_id: null, spotify_access_token: null, spotify_refresh_token: null, token_expires_at: null })
         .eq("room_id", room.id);
       return NextResponse.json({ ok: true });
     }

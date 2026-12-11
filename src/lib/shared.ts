@@ -66,6 +66,8 @@ export type RoomState = {
   } | null;
   up_next: {
     id: string;
+    /** Spotify track id or YouTube video id, for the link back to the source. */
+    track_id: string;
     name: string;
     artists: string;
     image: string | null;
@@ -77,3 +79,10 @@ export type RoomState = {
   genres: { genre: string; votes: number }[];
   guests: { id: string; nickname: string; is_host: boolean }[];
 };
+
+/** Link back to the song on the service it plays from (Spotify and YouTube both require one). */
+export function sourceUrl(provider: "spotify" | "youtube", trackId: string): string {
+  return provider === "youtube"
+    ? `https://www.youtube.com/watch?v=${encodeURIComponent(trackId)}`
+    : `https://open.spotify.com/track/${encodeURIComponent(trackId)}`;
+}

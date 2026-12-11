@@ -428,6 +428,7 @@ export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
       lockedRow && lockedRow.status === "queued"
         ? {
             id: lockedRow.id,
+            track_id: lockedRow.track_id,
             name: lockedRow.name,
             artists: lockedRow.artists,
             image: lockedRow.image,
