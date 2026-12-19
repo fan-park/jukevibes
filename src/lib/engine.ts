@@ -325,11 +325,47 @@ export async function voteSkip(room: Room, guest: Guest): Promise<{ skipped: boo
   return { skipped: await forceSkip(room, track.id) };
 }
 
+/** Short pause so Spotify has taken the queued song before we ask it to skip. */
+const QUEUE_SETTLE_MS = 400;
+
+/**
+ * Makes sure the room's next song is in the host's Spotify queue, so skipping plays it
+ * rather than whatever comes next in the host's playlist or album.
+ */
+async function queueNextBeforeSkip(room: Room): Promise<void> {
+  const nowIso = new Date().toISOString();
+  // Hold off the background tick for a few seconds so it doesn't queue a second song.
+  await db().from("room_secrets").update({ last_tick_at: nowIso }).eq("room_id", room.id);
+
+  const { data: fresh } = await db()
+    .from("rooms")
+    .select("locked_request_id, voting_open")
+    .eq("id", room.id)
+    .maybeSingle();
+  const current = { ...room, ...(fresh ?? {}) } as Room;
+  if (!current.voting_open) return;
+  if (await checkLock(current, nowIso)) return; // already in Spotify's queue
+
+  const next = await pickNext(current);
+  if (!next) return;
+  await addToQueue(room.id, next.uri);
+  await db().from("requests").update({ status: "queued", queued_at: nowIso }).eq("id", next.id);
+  await db().from("rooms").update({ locked_request_id: next.id }).eq("id", room.id);
+  await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLE_MS));
+}
+
 export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
   const { data: claimed } = await db().rpc("claim_skip", { p_room_id: room.id, p_track_id: trackId });
   if (!claimed) return false;
   // YouTube rooms: the host's player sees the skip signal on its next poll and advances.
   if (room.provider === "youtube") return true;
+  // Spotify only gets our pick in the last few seconds of a song. A skip before then would
+  // jump to the next song in the host's own playlist, so put the room's pick in first.
+  try {
+    await queueNextBeforeSkip(room);
+  } catch (err) {
+    console.error("couldn't queue the next song before skipping", room.code, err);
+  }
   await skipNext(room.id);
   // Let the next poll re-read Spotify straight away.
   await db().from("room_secrets").update({ last_tick_at: null }).eq("room_id", room.id);
