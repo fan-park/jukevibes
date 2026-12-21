@@ -36,7 +36,9 @@ engine runs even when no page is open.
 - All tables have RLS on with no policies; only the server (secret key) reads or writes.
 - Guests and hosts are identified by a random token in an httpOnly cookie; only its hash is stored.
 - Spotify tokens are AES-256-GCM encrypted with a key derived from `SPOTIFY_CLIENT_SECRET`. Tokens and
-  the host's Spotify user id are wiped when a session ends, and sessions auto-end after 12 h idle.
+  the host's Spotify user id are wiped when a session ends. A session ends when the host ends it, when the
+  same Spotify host starts a new one, when someone opens it after 5 h with nobody in it, or after 12 h idle.
+  A guest back after 3 h away loses their old genre pick.
   Ended Spotify sessions are deleted after 5 days (Spotify Developer Policy I.1.2), YouTube ones after 30.
 - The pg_cron scheduler authenticates with a one-time code (`cron_nonces`) per call; no shared secret.
 - Rate limits (`rate_limits` + `rate_hit()`): session creation, joins, wrong codes, requests, votes,

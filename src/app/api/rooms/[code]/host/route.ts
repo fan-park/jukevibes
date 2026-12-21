@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { forceSkip } from "@/lib/engine";
-import { db, jsonError, readJson, requireGuest } from "@/lib/server";
+import { db, endRoom, jsonError, readJson, requireGuest } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -67,12 +67,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
       return NextResponse.json({ ok: true });
     }
     case "end": {
-      await db().from("rooms").update({ ended_at: new Date().toISOString() }).eq("id", room.id);
-      // Forget the host's Spotify login and user id straight away.
-      await db()
-        .from("room_secrets")
-        .update({ spotify_user_id: null, spotify_access_token: null, spotify_refresh_token: null, token_expires_at: null })
-        .eq("room_id", room.id);
+      await endRoom(room.id);
       return NextResponse.json({ ok: true });
     }
     default:

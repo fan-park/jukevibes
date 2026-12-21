@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { appUrl, db, newRoomCode, randomToken, setGuestCookie, sha256 } from "@/lib/server";
+import { appUrl, db, endRoom, newRoomCode, randomToken, setGuestCookie, sha256 } from "@/lib/server";
 import { SpotifyError, exchangeCode, getMe, sealToken } from "@/lib/spotify";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +88,15 @@ export async function GET(req: Request) {
     await db().from("rooms").delete().eq("id", room.id);
     return fail("Couldn't create the session.");
   }
+
+  // One Spotify account can only play one thing, so end this host's older sessions. Otherwise an
+  // old session (and its genre votes) keeps queueing songs into the same Spotify player.
+  const { data: older } = await db()
+    .from("room_secrets")
+    .select("room_id")
+    .eq("spotify_user_id", me.id)
+    .neq("room_id", room.id);
+  for (const r of (older ?? []) as { room_id: string }[]) await endRoom(r.room_id);
 
   await setGuestCookie(room.code, guest.id, guestToken);
   return NextResponse.redirect(`${appUrl()}/host/${room.code}`);

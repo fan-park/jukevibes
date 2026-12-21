@@ -94,6 +94,39 @@ export type Guest = {
   last_seen_at: string;
 };
 
+/**
+ * A session nobody has had open for this long is over. The server keeps driving a session for
+ * 3 hours after the last guest was seen (phones lock in the car), so this leaves 2 more hours
+ * before an old tab waking up the next day can bring yesterday's session back to life.
+ */
+const IDLE_END_MS = 5 * 60 * 60_000;
+
+/** Ends a session and forgets the host's Spotify login and user id straight away. */
+export async function endRoom(roomId: string): Promise<string> {
+  const endedAt = new Date().toISOString();
+  await db().from("rooms").update({ ended_at: endedAt }).eq("id", roomId).is("ended_at", null);
+  await db()
+    .from("room_secrets")
+    .update({ spotify_user_id: null, spotify_access_token: null, spotify_refresh_token: null, token_expires_at: null })
+    .eq("room_id", roomId);
+  return endedAt;
+}
+
+/** True when nobody in the session has been seen for IDLE_END_MS. */
+async function isIdle(room: Room): Promise<boolean> {
+  // A live session ticks every few seconds, so a fresh last_active_at means it's in use.
+  if (Date.now() - new Date(room.last_active_at).getTime() < 60 * 60_000) return false;
+  const { data } = await db()
+    .from("guests")
+    .select("last_seen_at")
+    .eq("room_id", room.id)
+    .order("last_seen_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const lastSeen = data?.last_seen_at ? new Date(data.last_seen_at).getTime() : 0;
+  return Date.now() - lastSeen > IDLE_END_MS;
+}
+
 export async function loadRoom(code: string): Promise<Room | null> {
   const { data, error } = await db()
     .from("rooms")
@@ -102,7 +135,9 @@ export async function loadRoom(code: string): Promise<Room | null> {
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  return { ...data, skip_ratio: Number(data.skip_ratio) } as Room;
+  const room = { ...data, skip_ratio: Number(data.skip_ratio) } as Room;
+  if (!room.ended_at && (await isIdle(room))) room.ended_at = await endRoom(room.id);
+  return room;
 }
 
 const COOKIE_PREFIX = "jv_";

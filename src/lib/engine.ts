@@ -374,7 +374,14 @@ export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
 
 export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
   const nowIso = new Date().toISOString();
-  await db().from("guests").update({ last_seen_at: nowIso }).eq("id", guest.id);
+  // Someone coming back after a long time away (e.g. yesterday's tab waking up) starts with no
+  // genre pick, so an old pick doesn't quietly start steering the music again.
+  const away = Date.now() - new Date(guest.last_seen_at).getTime() > GENRE_WINDOW_MS;
+  if (away && guest.genre_vote) guest = { ...guest, genre_vote: null };
+  await db()
+    .from("guests")
+    .update(away ? { last_seen_at: nowIso, genre_vote: null } : { last_seen_at: nowIso })
+    .eq("id", guest.id);
 
   const [ranked, guests, genreVoters, myVotes, skipVotes, myPending, locked, allGuests] = await Promise.all([
     loadQueue(room.id),
