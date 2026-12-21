@@ -27,7 +27,7 @@ export default function Privacy() {
         <p className="muted" style={{ margin: 0 }}>
           Spotify hosts: your Spotify display name, your Spotify user id and an encrypted Spotify login, used only
           to see what&apos;s playing and add songs to your queue. The login and user id are deleted within an hour
-          of the session ending (when you end it, or after 12 hours without activity), and the whole session,
+          of the session ending (when you end it, start a new Spotify session, or nobody has used it for a few hours), and the whole session,
           display name included, within 5 days. YouTube hosts: just the name you type.
         </p>
       </section>
@@ -35,7 +35,7 @@ export default function Privacy() {
       <section className="card stack">
         <div className="title">How long</div>
         <p className="muted" style={{ margin: 0 }}>
-          Sessions end automatically after 12 hours of no activity. Everything about a session (names, requests,
+          Sessions end automatically once nobody has used them for a few hours (12 hours at most), or when the host starts a new Spotify session. Everything about a session (names, requests,
           votes) is deleted 5 days after it ends for Spotify sessions, and 30 days after it ends for YouTube
           sessions. To stop abuse we keep short-lived counters keyed to a scrambled
           version of your network address, cleared within a day. We don&apos;t sell or share any of it.
