@@ -93,6 +93,19 @@ function install(p: Record<string, string>) {
   const css = document.createElement("style");
   css.textContent = `vercel-live-feedback{display:none!important}${p.w ? `body{width:${Number(p.w)}px}` : ""}`;
   document.head.appendChild(css);
+  if (p.w) {
+    // The window can't get this narrow, so apply the narrow-phone rules by hand.
+    const extra: string[] = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        for (const rule of Array.from(sheet.cssRules) as any[]) {
+          const max = /max-width:\s*(\d+)px/.exec(rule.media?.mediaText ?? "");
+          if (max && Number(p.w) <= Number(max[1])) for (const r of Array.from(rule.cssRules) as any[]) extra.push(r.cssText);
+        }
+      } catch {}
+    }
+    css.textContent += extra.join("\n");
+  }
   if (p.slow) {
     // Near-still animations, so a picture can catch them.
     setInterval(() => document.getAnimations().forEach((a) => (a.playbackRate = Number(p.slow))), 16);
@@ -111,10 +124,6 @@ export default function Demo({ params, qrSvg, children }: { params: Record<strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!ready) return null;
-  if (params.frame) {
-    const { frame, ...rest } = params;
-    return <iframe src={`/demo?${new URLSearchParams(rest)}`} style={{ width: Number(frame), height: 840, border: 0 }} />;
-  }
   if (params.home) return children;
   const Room = params.v === "old" ? OldRoom : NewRoom;
   const invite = params.as === "host" ? { joinUrl: "", qrSvg, displayUrl: "jukevibes.vercel.app/r/K7M2QX" } : undefined;
