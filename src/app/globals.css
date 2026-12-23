@@ -849,3 +849,10 @@ h2 {
 .list-end .spotify-logo {
   margin: 11px 0;
 }
+
+/* Spotify's cover corners: 4px on small and medium screens, 8px on large ones. */
+@media (min-width: 1024px) {
+  .art {
+    border-radius: 8px;
+  }
+}
