@@ -8,8 +8,8 @@ const MODES = [
 ] as const;
 
 const SERVICES = [
-  { value: "youtube", name: "YouTube", note: "Free, no account. This device plays the music, so keep it on." },
-  { value: "spotify", name: "Spotify", note: "Needs Spotify Premium. Only invited accounts can host for now." },
+  { value: "youtube", name: "YouTube", note: "Free. Plays on this device, so keep it on." },
+  { value: "spotify", name: "Spotify", note: "Needs Premium. Only invited accounts for now." },
 ] as const;
 
 /** One Start button. The choices (where, and which service plays) only show after it. */

@@ -461,7 +461,7 @@ h2 {
 
 .services {
   border: 0;
-  margin: 0;
+  margin: 16px 0 0;
   padding: 0;
   min-width: 0;
 }
