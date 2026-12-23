@@ -151,7 +151,8 @@ h2 {
 }
 
 .btn.small {
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 8px 16px;
   font-size: 14px;
 }
 
@@ -163,6 +164,21 @@ h2 {
 
 .btn.danger {
   color: var(--down);
+}
+
+/* Looks quieter than a vote button, but is as easy to hit: the tap area is 44px high. */
+.btn.remove {
+  position: relative;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 4px 11px;
+  font-size: 13px;
+}
+
+.btn.remove::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
 }
 
 .input {
@@ -203,7 +219,7 @@ h2 {
 .art {
   width: 56px;
   height: 56px;
-  border-radius: 10px;
+  border-radius: 4px;
   object-fit: cover;
   background: var(--panel-2);
   flex-shrink: 0;
@@ -262,20 +278,20 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
 .vote {
-  min-width: 56px;
-  height: 34px;
+  min-width: 58px;
+  height: 44px;
   padding: 0 8px;
   white-space: nowrap;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--panel-2);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1;
 }
 
@@ -305,12 +321,26 @@ h2 {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   border: 1px solid var(--line);
   background: var(--panel-2);
   border-radius: 999px;
   padding: 8px 14px;
   font-size: 14px;
   cursor: pointer;
+}
+
+/* People are only tappable where the host can remove them. */
+.chip.person {
+  cursor: default;
+}
+
+.chip.can-remove {
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-right: 0;
 }
 
 .chip.on {
@@ -382,6 +412,21 @@ h2 {
   letter-spacing: 0.18em;
 }
 
+@media (max-width: 420px) {
+  .big-code {
+    font-size: 27px;
+    letter-spacing: 0.16em;
+  }
+}
+
+/* Who asked for a song: one line, cut off before it pushes the button away. */
+.by {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .toast {
   position: fixed;
   left: 50%;
@@ -424,6 +469,57 @@ h2 {
   font-size: 13px;
   background: var(--panel-2);
   color: var(--accent);
+}
+
+.start:focus {
+  outline: none;
+}
+
+.services {
+  border: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.services legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.service {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+
+.service + .service {
+  margin-top: 8px;
+}
+
+.service.on {
+  border-color: var(--accent);
+}
+
+.service input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.service b,
+.service .small {
+  display: block;
+  line-height: 1.4;
 }
 
 .divider {
@@ -520,6 +616,7 @@ h2 {
   border: 0;
   background: transparent;
   border-radius: 9px;
+  min-height: 44px;
   padding: 9px 6px;
   font-weight: 700;
   font-size: 14px;
@@ -687,13 +784,14 @@ h2 {
 }
 
 .chip-x {
-  margin-left: 8px;
+  width: 44px;
+  height: 42px;
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
-  padding: 0 2px;
+  padding: 0;
 }
 
 .chip-x:hover {
@@ -725,4 +823,36 @@ h2 {
 
 .source-link:hover {
   color: var(--text);
+}
+
+.spotify-logo {
+  display: block;
+  width: fit-content;
+  margin: 11px 0;
+  line-height: 0;
+}
+
+/* Beside a song, the space under the logo comes from the bar or card around it. */
+.fade-in + .spotify-logo,
+.sub + .spotify-logo {
+  margin-bottom: 3px;
+}
+
+.list-end {
+  margin-top: 10px;
+}
+
+.list-end:empty {
+  display: none;
+}
+
+.list-end .spotify-logo {
+  margin: 11px 0;
+}
+
+/* Spotify's cover corners: 4px on small and medium screens, 8px on large ones. */
+@media (min-width: 1024px) {
+  .art {
+    border-radius: 8px;
+  }
 }

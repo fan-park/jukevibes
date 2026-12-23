@@ -60,12 +60,38 @@ function Art({ src, href }: { src: string | null; href?: string }) {
   );
 }
 
-/** "Open in Spotify" / "Watch on YouTube": the link back each song needs. */
+/** "Open Spotify" (their wording) / "Watch on YouTube": the link back each song needs. */
 function SourceLink({ provider, trackId }: { provider: Provider; trackId: string }) {
   return (
     <a className="source-link" href={sourceUrl(provider, trackId)} target="_blank" rel="noopener noreferrer">
-      {provider === "youtube" ? "Watch on YouTube" : "Open in Spotify"}
+      {provider === "youtube" ? "Watch on YouTube" : "Open Spotify"}
     </a>
+  );
+}
+
+/**
+ * Spotify's own logo file, as they ask for next to their content: the white one on dark, unchanged,
+ * at least 70px wide, with half the icon's height clear around it. Links to the song, or to Spotify.
+ */
+function SpotifyLogo({ trackId }: { trackId?: string }) {
+  return (
+    <a
+      className="spotify-logo"
+      href={trackId ? sourceUrl("spotify", trackId) : "https://open.spotify.com"}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <img src="/spotify-logo-white.svg" alt="Open Spotify" width={76} height={21} />
+    </a>
+  );
+}
+
+/** One song on its own carries the Spotify logo as its link; YouTube songs keep the text link. */
+function SongLink({ provider, trackId }: { provider: Provider; trackId: string }) {
+  return provider === "spotify" ? (
+    <SpotifyLogo trackId={trackId} />
+  ) : (
+    <SourceLink provider={provider} trackId={trackId} />
   );
 }
 
@@ -122,16 +148,22 @@ function NowPlaying({
   return (
     <section className={underVideo ? "now" : "now pinned"} aria-label="Now playing">
       <div className="row">
-        {/* The key makes a new song fade in. */}
-        <div className="row grow fade-in" key={np.id}>
-          {!underVideo && <Art src={np.image} href={sourceUrl(provider, np.id)} />}
-          <div className="grow">
-            <div className="title">{np.name}</div>
-            <div className="sub">
-              {!np.is_playing && "Paused · "}
-              {np.artists}
+        {/* The key makes a new song fade in. Spotify doesn't allow its covers to be animated. */}
+        <div className="row grow" key={np.id}>
+          {!underVideo && (
+            <div className={provider === "youtube" ? "fade-in" : undefined}>
+              <Art src={np.image} href={sourceUrl(provider, np.id)} />
             </div>
-            {!underVideo && <SourceLink provider={provider} trackId={np.id} />}
+          )}
+          <div className="grow">
+            <div className="fade-in">
+              <div className="title">{np.name}</div>
+              <div className="sub">
+                {!np.is_playing && "Paused · "}
+                {np.artists}
+              </div>
+            </div>
+            {!underVideo && <SongLink provider={provider} trackId={np.id} />}
           </div>
         </div>
         {!isHost && <SkipVote skip={skip} label="Skip" onVote={vote} />}
@@ -289,7 +321,6 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
   };
   const myIndex = state.queue.findIndex((q) => q.mine);
   const visibleQueue = showAll ? state.queue : state.queue.slice(0, SHORT_LIST);
-  const hiddenCount = state.queue.length - visibleQueue.length;
 
   /** A YouTube host's own screen is the player. */
   const videoHere = me.is_host && room.provider === "youtube";
@@ -384,7 +415,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                 {state.up_next.artists}
                 {state.up_next.requested_by ? ` · ${state.up_next.requested_by}` : " · genre pick"}
               </div>
-              <SourceLink provider={room.provider} trackId={state.up_next.track_id} />
+              <SongLink provider={room.provider} trackId={state.up_next.track_id} />
             </div>
           </section>
         </>
@@ -447,11 +478,14 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                 </>
               )}
             </ul>
-            {state.queue.length > SHORT_LIST && (
-              <button className="btn small block" style={{ marginTop: 10 }} onClick={() => setShowAll((v) => !v)}>
-                {showAll ? "Show top 5 only" : `Show all ${state.queue.length} songs (${hiddenCount} more)`}
-              </button>
-            )}
+            <div className="row list-end">
+              {room.provider === "spotify" && <SpotifyLogo />}
+              {state.queue.length > SHORT_LIST && (
+                <button className="btn small grow" onClick={() => setShowAll((v) => !v)}>
+                  {showAll ? "Show top 5 only" : `Show all ${state.queue.length} songs`}
+                </button>
+              )}
+            </div>
           </>
         )}
       </section>
@@ -485,7 +519,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
       <h2>In the {room.mode === "car" ? "car" : "room"} · {state.guests.length}</h2>
       <div className="chips">
         {state.guests.map((g) => (
-          <span key={g.id} className="chip">
+          <span key={g.id} className={`chip person${me.is_host && !g.is_host ? " can-remove" : ""}`}>
             {g.is_host ? "🎧 " : ""}
             {g.nickname}
             {g.id === me.id ? " (you)" : ""}
@@ -608,12 +642,12 @@ function QueueRow({
         <div className="title">{item.name}</div>
         <div className="sub">{item.artists}</div>
         <SourceLink provider={provider} trackId={item.track_id} />
-        <div className="row small" style={{ gap: 6, marginTop: 4 }}>
-          <span className={item.mine ? "sr-only" : "muted"}>
+        <div className="row small" style={{ gap: 8, marginTop: isHost ? 8 : 4 }}>
+          <span className={item.mine ? "sr-only" : "muted by"}>
             {item.source === "genre" ? "Genre pick" : item.mine ? "Your request" : `by ${item.requested_by}`}
           </span>
           {isHost && (
-            <button className="btn small danger" style={{ padding: "2px 10px" }} onClick={onRemove}>
+            <button className="btn danger remove" onClick={onRemove}>
               Remove
             </button>
           )}
@@ -724,6 +758,7 @@ function Search({
       )}
       {busy && <div className="muted small">Searching…</div>}
       {error && <p className="error">{error}</p>}
+      {results.length > 0 && provider === "spotify" && <SpotifyLogo />}
       {results.length > 0 && (
         <ul className="list">
           {results.map((t) => (
