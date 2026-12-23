@@ -155,11 +155,13 @@ function NowPlaying({
               <Art src={np.image} href={sourceUrl(provider, np.id)} />
             </div>
           )}
-          <div className="grow fade-in">
-            <div className="title">{np.name}</div>
-            <div className="sub">
-              {!np.is_playing && "Paused · "}
-              {np.artists}
+          <div className="grow">
+            <div className="fade-in">
+              <div className="title">{np.name}</div>
+              <div className="sub">
+                {!np.is_playing && "Paused · "}
+                {np.artists}
+              </div>
             </div>
             {!underVideo && <SongLink provider={provider} trackId={np.id} />}
           </div>
@@ -640,8 +642,8 @@ function QueueRow({
         <div className="title">{item.name}</div>
         <div className="sub">{item.artists}</div>
         <SourceLink provider={provider} trackId={item.track_id} />
-        <div className="row small" style={{ gap: 10, marginTop: isHost ? 8 : 4 }}>
-          <span className={item.mine ? "sr-only" : "muted"}>
+        <div className="row small" style={{ gap: 8, marginTop: isHost ? 8 : 4 }}>
+          <span className={item.mine ? "sr-only" : "muted by"}>
             {item.source === "genre" ? "Genre pick" : item.mine ? "Your request" : `by ${item.requested_by}`}
           </span>
           {isHost && (

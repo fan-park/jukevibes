@@ -103,7 +103,7 @@ function install(p: Record<string, string>) {
   }
 }
 
-export default function Demo({ params, qrSvg }: { params: Record<string, string>; qrSvg: string }) {
+export default function Demo({ params, qrSvg, children }: { params: Record<string, string>; qrSvg: string; children: any }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     install(params);
@@ -111,6 +111,11 @@ export default function Demo({ params, qrSvg }: { params: Record<string, string>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!ready) return null;
+  if (params.frame) {
+    const { frame, ...rest } = params;
+    return <iframe src={`/demo?${new URLSearchParams(rest)}`} style={{ width: Number(frame), height: 840, border: 0 }} />;
+  }
+  if (params.home) return children;
   const Room = params.v === "old" ? OldRoom : NewRoom;
   const invite = params.as === "host" ? { joinUrl: "", qrSvg, displayUrl: "jukevibes.vercel.app/r/K7M2QX" } : undefined;
   return <Room code="K7M2QX" invite={invite} />;

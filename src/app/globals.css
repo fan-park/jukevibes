@@ -169,9 +169,10 @@ h2 {
 /* Looks quieter than a vote button, but is as easy to hit: the tap area is 44px high. */
 .btn.remove {
   position: relative;
+  flex-shrink: 0;
   min-height: 34px;
-  padding: 4px 14px;
-  font-size: 14px;
+  padding: 4px 11px;
+  font-size: 13px;
 }
 
 .btn.remove::after {
@@ -282,9 +283,9 @@ h2 {
 }
 
 .vote {
-  min-width: 64px;
+  min-width: 58px;
   height: 44px;
-  padding: 0 10px;
+  padding: 0 8px;
   white-space: nowrap;
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -409,6 +410,21 @@ h2 {
   font-size: 34px;
   font-weight: 900;
   letter-spacing: 0.18em;
+}
+
+@media (max-width: 420px) {
+  .big-code {
+    font-size: 27px;
+    letter-spacing: 0.16em;
+  }
+}
+
+/* Who asked for a song: one line, cut off before it pushes the button away. */
+.by {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .toast {
@@ -817,6 +833,7 @@ h2 {
 }
 
 /* Beside a song, the space under the logo comes from the bar or card around it. */
+.fade-in + .spotify-logo,
 .sub + .spotify-logo {
   margin-bottom: 3px;
 }
