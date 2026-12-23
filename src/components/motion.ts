@@ -16,7 +16,7 @@ export function useBounce<T extends HTMLElement>(on: boolean) {
     if (!ref.current) return;
     animate(
       ref.current,
-      [{ transform: "scale(1)" }, { transform: "scale(1.45)", offset: 0.4 }, { transform: "scale(1)" }],
+      [{ transform: "scale(1)" }, { transform: "scale(1.3)", offset: 0.4 }, { transform: "scale(1)" }],
       { duration: 280, easing: "ease-out" },
     );
   }, [on]);
