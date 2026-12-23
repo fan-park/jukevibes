@@ -485,7 +485,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
       <h2>In the {room.mode === "car" ? "car" : "room"} · {state.guests.length}</h2>
       <div className="chips">
         {state.guests.map((g) => (
-          <span key={g.id} className="chip">
+          <span key={g.id} className={`chip person${me.is_host && !g.is_host ? " can-remove" : ""}`}>
             {g.is_host ? "🎧 " : ""}
             {g.nickname}
             {g.id === me.id ? " (you)" : ""}
@@ -608,12 +608,12 @@ function QueueRow({
         <div className="title">{item.name}</div>
         <div className="sub">{item.artists}</div>
         <SourceLink provider={provider} trackId={item.track_id} />
-        <div className="row small" style={{ gap: 6, marginTop: 4 }}>
+        <div className="row small" style={{ gap: 10, marginTop: isHost ? 8 : 4 }}>
           <span className={item.mine ? "sr-only" : "muted"}>
             {item.source === "genre" ? "Genre pick" : item.mine ? "Your request" : `by ${item.requested_by}`}
           </span>
           {isHost && (
-            <button className="btn small danger" style={{ padding: "2px 10px" }} onClick={onRemove}>
+            <button className="btn danger remove" onClick={onRemove}>
               Remove
             </button>
           )}

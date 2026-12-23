@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Jukevibe — the room picks the music",
-  description: "Friends in the car or at the party vote on what plays next on the host's Spotify.",
+  description: "Friends in the car or at the party request songs and vote on what plays next.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: { capable: true, title: "Jukevibe", statusBarStyle: "black-translucent" },
