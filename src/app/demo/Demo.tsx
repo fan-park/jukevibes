@@ -89,6 +89,10 @@ function install(p: Record<string, string>) {
     if (e.key === "u") { queue[Math.min(4, queue.length - 1)].ups += 9; rank(); }
     if (e.key === "n") next();
   });
+  // Hide Vercel's own toolbar, and try narrower phones than the browser window allows.
+  const css = document.createElement("style");
+  css.textContent = `vercel-live-feedback{display:none!important}${p.w ? `body{width:${Number(p.w)}px}` : ""}`;
+  document.head.appendChild(css);
   if (p.slow) {
     // Near-still animations, so a picture can catch them.
     setInterval(() => document.getAnimations().forEach((a) => (a.playbackRate = Number(p.slow))), 16);
