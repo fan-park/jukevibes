@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GENRES, sourceUrl, type QueueItem, type RoomState } from "@/lib/shared";
 import YouTubeHost from "./YouTubeHost";
+import { useBounce, useSlide } from "./motion";
 import { liveClient } from "@/lib/live";
 
 type Invite = { joinUrl: string; qrSvg: string; displayUrl: string };
@@ -48,12 +49,8 @@ function fmt(ms: number) {
 type Provider = "spotify" | "youtube";
 
 /** Cover art. With a link, tapping it opens the song on Spotify or YouTube. */
-function Art({ src, big, href }: { src: string | null; big?: boolean; href?: string }) {
-  const art = src ? (
-    <img className={`art${big ? " big" : ""}`} src={src} alt="" />
-  ) : (
-    <div className={`art${big ? " big" : ""}`} />
-  );
+function Art({ src, href }: { src: string | null; href?: string }) {
+  const art = src ? <img className="art" src={src} alt="" /> : <div className="art" />;
   return href ? (
     <a href={href} target="_blank" rel="noopener noreferrer" className="art-link" aria-label="Open this song">
       {art}
@@ -72,6 +69,91 @@ function SourceLink({ provider, trackId }: { provider: Provider; trackId: string
   );
 }
 
+/** Skip has its own icon, so it never looks like voting a waiting song down. */
+function SkipIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5.5v13a1 1 0 0 0 1.55.83L15 13v5.5a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-13a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1V11L5.55 4.67A1 1 0 0 0 4 5.5Z" />
+    </svg>
+  );
+}
+
+function SkipVote({ skip, label, onVote }: { skip: RoomState["skip"]; label: string; onVote: () => void }) {
+  const count = useBounce<HTMLSpanElement>(skip.mine);
+  return (
+    <button
+      className={`btn skip${skip.mine ? " on" : ""}`}
+      aria-pressed={skip.mine}
+      aria-label={`Vote to skip this song, ${skip.votes} of ${skip.needed} votes`}
+      onClick={onVote}
+    >
+      <SkipIcon />
+      {label}
+      <span className="count" ref={count}>
+        {skip.votes}/{skip.needed}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The playing song, shown once. It stays pinned to the top while scrolling, except on a YouTube
+ * host's screen: there it sits under the video, which already shows the cover and progress
+ * (and YouTube doesn't allow anything on top of its player).
+ */
+function NowPlaying({
+  np,
+  progress,
+  provider,
+  skip,
+  isHost,
+  underVideo,
+  act,
+}: {
+  np: NonNullable<RoomState["now_playing"]>;
+  progress: number;
+  provider: Provider;
+  skip: RoomState["skip"];
+  isHost: boolean;
+  underVideo?: boolean;
+  act: (path: string, body: unknown, success?: string) => Promise<void>;
+}) {
+  const vote = () => act("skip", {}, skip.mine ? "Skip vote removed" : "Voted to skip");
+  return (
+    <section className={underVideo ? "now" : "now pinned"} aria-label="Now playing">
+      <div className="row">
+        {/* The key makes a new song fade in. */}
+        <div className="row grow fade-in" key={np.id}>
+          {!underVideo && <Art src={np.image} href={sourceUrl(provider, np.id)} />}
+          <div className="grow">
+            <div className="title">{np.name}</div>
+            <div className="sub">
+              {!np.is_playing && "Paused · "}
+              {np.artists}
+            </div>
+            {!underVideo && <SourceLink provider={provider} trackId={np.id} />}
+          </div>
+        </div>
+        {!isHost && <SkipVote skip={skip} label="Skip" onVote={vote} />}
+      </div>
+      {isHost && (
+        <div className="row now-actions">
+          <SkipVote skip={skip} label="Vote to skip" onVote={vote} />
+          <button className="btn solid" onClick={() => act("host", { action: "skip" }, "Skipped")}>
+            Skip now
+          </button>
+        </div>
+      )}
+      {!underVideo && (
+        <div
+          className="now-progress"
+          style={{ width: `${np.duration_ms ? (progress / np.duration_ms) * 100 : 0}%` }}
+        />
+      )}
+    </section>
+  );
+}
+
 export default function RoomView({ code, invite }: { code: string; invite?: Invite }) {
   const base = `/api/rooms/${encodeURIComponent(code)}`;
   const [status, setStatus] = useState<Status>("loading");
@@ -81,6 +163,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
   const [toast, setToast] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -165,6 +248,8 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
     [base, flash, refresh],
   );
 
+  const songList = useSlide<HTMLUListElement>(`${showAll} ${state?.queue.map((q) => q.id).join()}`);
+
   if (status === "loading") {
     return (
       <main className="wrap">
@@ -206,6 +291,20 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
   const visibleQueue = showAll ? state.queue : state.queue.slice(0, SHORT_LIST);
   const hiddenCount = state.queue.length - visibleQueue.length;
 
+  /** A YouTube host's own screen is the player. */
+  const videoHere = me.is_host && room.provider === "youtube";
+  const nowPlaying = np && (
+    <NowPlaying
+      np={np}
+      progress={progress}
+      provider={room.provider}
+      skip={state.skip}
+      isHost={me.is_host}
+      underVideo={videoHere}
+      act={act}
+    />
+  );
+
   if (room.ended) {
     return (
       <main className="wrap stack">
@@ -226,27 +325,23 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
           <span className="title">{room.name}</span>
         </div>
         {room.locked && <span className="pill">🔒 Locked</span>}
-        <span className="pill">{room.provider === "youtube" ? "YouTube" : "Spotify"}</span>
-        <span className="pill">{room.code}</span>
+        {!me.is_host && <span className="pill">{room.provider === "youtube" ? "YouTube" : "Spotify"}</span>}
+        {!(me.is_host && invite) && <span className="pill">{room.code}</span>}
+        {me.is_host && (
+          <button
+            className={`btn settings-btn${settingsOpen ? " solid" : ""}`}
+            aria-expanded={settingsOpen}
+            aria-controls="settings"
+            onClick={() => setSettingsOpen((v) => !v)}
+          >
+            Settings
+          </button>
+        )}
       </div>
 
-      {np && (
-        <div className="mini" role="region" aria-label="Now playing">
-          <Art src={np.image} href={sourceUrl(room.provider, np.id)} />
-          <div className="grow">
-            <div className="title">{np.name}</div>
-            <div className="sub">{np.artists}</div>
-          </div>
-          <button
-            className={`btn small${state.skip.mine ? " danger" : ""}`}
-            onClick={() => act("skip", {}, state.skip.mine ? "Skip vote removed" : "Voted to skip")}
-            aria-label="Vote to skip"
-          >
-            👎 {state.skip.votes}/{state.skip.needed}
-          </button>
-          <div className="mini-progress" style={{ width: `${np.duration_ms ? (progress / np.duration_ms) * 100 : 0}%` }} />
-        </div>
-      )}
+      {me.is_host && settingsOpen && <HostSettings state={state} act={act} />}
+
+      {np && !videoHere && nowPlaying}
 
       {me.is_host && invite && (
         <section className="card stack" style={{ marginTop: 16 }}>
@@ -262,51 +357,18 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         </section>
       )}
 
-      {me.is_host && room.provider === "youtube" && (
-        <YouTubeHost base={base} state={state} receivedAt={receivedAt} refresh={refresh} flash={flash} />
+      {videoHere && (
+        <YouTubeHost base={base} state={state} receivedAt={receivedAt} refresh={refresh} flash={flash}>
+          {nowPlaying}
+        </YouTubeHost>
       )}
 
-      <h2>Now playing</h2>
-      {np ? (
-        <section className="card">
-          <div className="row">
-            <Art src={np.image} big href={sourceUrl(room.provider, np.id)} />
-            <div className="grow">
-              <div className="title">{np.name}</div>
-              <div className="sub">{np.artists}</div>
-              <SourceLink provider={room.provider} trackId={np.id} />
-              {!np.is_playing && <span className="pill">Paused</span>}
-            </div>
-          </div>
-          <div className="progress">
-            <div style={{ width: `${np.duration_ms ? (progress / np.duration_ms) * 100 : 0}%` }} />
-          </div>
-          <div className="row small muted" style={{ marginTop: 6 }}>
-            <span className="grow">{fmt(progress)}</span>
-            <span>{fmt(np.duration_ms)}</span>
-          </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <button
-              className={`btn small grow${state.skip.mine ? " danger" : ""}`}
-              onClick={() => act("skip", {}, state.skip.mine ? "Skip vote removed" : undefined)}
-            >
-              👎 {state.skip.mine ? "Voted to skip" : "Vote to skip"} ({state.skip.votes}/{state.skip.needed})
-            </button>
-            {me.is_host && (
-              <button className="btn small" onClick={() => act("host", { action: "skip" }, "Skipped")}>
-                ⏭ Skip now
-              </button>
-            )}
-          </div>
-        </section>
-      ) : (
-        <section className="card muted">
-          {room.provider === "youtube"
-            ? me.is_host
-              ? "Nothing playing. Tap Start the music above, then request a song or pick a genre."
-              : "Nothing playing yet. Request a song or pick a genre below to get things going."
-            : me.is_host
-              ? "Nothing playing. Open Spotify on your phone and press play. Jukevibe takes it from there."
+      {!np && !videoHere && (
+        <section className="card muted" style={{ marginTop: 16 }}>
+          {me.is_host
+            ? "Nothing playing. Press play in Spotify and Jukevibe takes it from there."
+            : room.provider === "youtube"
+              ? "Nothing playing yet. Add a song or pick a genre."
               : "Nothing playing yet. Waiting for the host to press play."}
         </section>
       )}
@@ -328,38 +390,41 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         </>
       )}
 
-      <h2>Request a song</h2>
-      <Search
-        base={base}
-        provider={room.provider}
-        disabled={!room.voting_open && !me.is_host}
-        remaining={me.is_host ? null : room.max_pending_per_guest - me.pending}
-        onRequest={(t) => act("requests", { trackId: t.id }, `Requested ${t.name}`)}
-      />
-
-      <h2>
-        Vote on what&apos;s next{state.queue.length > 0 ? ` · ${state.queue.length} song${state.queue.length === 1 ? "" : "s"}` : ""}
-      </h2>
+      <div className="row heading">
+        <h2 className="grow">
+          Vote on what&apos;s next{state.queue.length > 0 && ` · ${state.queue.length}`}
+        </h2>
+        {state.queue.length > 0 && (room.voting_open || me.is_host) && (
+          <button
+            className="link"
+            onClick={() => {
+              const box = document.getElementById("song-search");
+              box?.scrollIntoView({ block: "center" });
+              box?.focus({ preventScroll: true });
+            }}
+          >
+            Add a song
+          </button>
+        )}
+      </div>
       {myIndex >= 0 && (
         <div className="mine-banner">
-          🎵 Your song <b>{state.queue[myIndex].name}</b> is <b>#{myIndex + 1}</b> in line · about{" "}
-          {etaMin(myIndex)} min
+          Your song is <b>#{myIndex + 1}</b>, about {etaMin(myIndex)} min
         </div>
       )}
       <section className="card">
         {state.queue.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
-            No requests yet. Search above to add one{state.genres.length ? ", or the top genre picks." : "."}
+            No requests yet. Add one below{state.genres.length ? ", or the top genre picks." : "."}
           </p>
         ) : (
           <>
-            <ul className="list">
+            <ul className="list songs" ref={songList}>
               {visibleQueue.map((q, i) => (
                 <QueueRow
                   key={q.id}
                   item={q}
                   position={i + 1}
-                  first={i === 0}
                   isHost={me.is_host}
                   provider={room.provider}
                   onVote={(value) => act("vote", { requestId: q.id, value })}
@@ -374,7 +439,6 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                   <QueueRow
                     item={state.queue[myIndex]}
                     position={myIndex + 1}
-                    first={false}
                     isHost={me.is_host}
                     provider={room.provider}
                     onVote={(value) => act("vote", { requestId: state.queue[myIndex].id, value })}
@@ -391,6 +455,15 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
           </>
         )}
       </section>
+
+      <h2>Request a song</h2>
+      <Search
+        base={base}
+        provider={room.provider}
+        disabled={!room.voting_open && !me.is_host}
+        remaining={me.is_host ? null : room.max_pending_per_guest - me.pending}
+        onRequest={(t) => act("requests", { trackId: t.id }, `Requested ${t.name}`)}
+      />
 
       <h2>Vibe check · pick a genre</h2>
       <p className="muted small" style={{ marginTop: -4 }}>
@@ -432,9 +505,6 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
           </span>
         ))}
       </div>
-      {me.is_host && state.guests.length > 1 && (
-        <p className="muted small">Tap ✕ to remove someone. Lock the session in Host controls to stop new people joining.</p>
-      )}
 
       {!me.is_host && (
         <>
@@ -443,7 +513,17 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         </>
       )}
 
-      {me.is_host && <HostSettings state={state} act={act} />}
+      {me.is_host && (
+        <button
+          className="btn block danger"
+          style={{ marginTop: 28 }}
+          onClick={() => {
+            if (confirm("End this session for everyone?")) act("host", { action: "end" });
+          }}
+        >
+          End session
+        </button>
+      )}
 
       <p className="footer">
         {room.provider === "youtube" ? "Songs and videos from YouTube." : "Music and song details from Spotify."}{" "}
@@ -506,7 +586,6 @@ function ShareButtons({ code, roomName, flash }: { code: string; roomName: strin
 function QueueRow({
   item,
   position,
-  first,
   isHost,
   provider,
   onVote,
@@ -514,14 +593,15 @@ function QueueRow({
 }: {
   item: QueueItem;
   position: number;
-  first: boolean;
   isHost: boolean;
   provider: Provider;
   onVote: (value: -1 | 0 | 1) => void;
   onRemove: () => void;
 }) {
+  const ups = useBounce<HTMLSpanElement>(item.my_vote === 1);
+  const downs = useBounce<HTMLSpanElement>(item.my_vote === -1);
   return (
-    <li className={item.mine ? "is-mine" : undefined}>
+    <li className={item.mine ? "is-mine" : undefined} data-id={item.id}>
       <span className="pos">{position}</span>
       <Art src={item.image} href={sourceUrl(provider, item.track_id)} />
       <div className="grow">
@@ -529,8 +609,7 @@ function QueueRow({
         <div className="sub">{item.artists}</div>
         <SourceLink provider={provider} trackId={item.track_id} />
         <div className="row small" style={{ gap: 6, marginTop: 4 }}>
-          {first && <span className="pill hot">Leading</span>}
-          <span className="muted">
+          <span className={item.mine ? "sr-only" : "muted"}>
             {item.source === "genre" ? "Genre pick" : item.mine ? "Your request" : `by ${item.requested_by}`}
           </span>
           {isHost && (
@@ -546,14 +625,14 @@ function QueueRow({
           aria-label={`Vote up, ${item.ups} so far`}
           onClick={() => onVote(item.my_vote === 1 ? 0 : 1)}
         >
-          👍 {item.ups}
+          👍 <span className="count" ref={ups}>{item.ups}</span>
         </button>
         <button
           className={`vote down${item.my_vote === -1 ? " on" : ""}`}
           aria-label={`Vote down, ${item.downs} so far`}
           onClick={() => onVote(item.my_vote === -1 ? 0 : -1)}
         >
-          👎 {item.downs}
+          👎 <span className="count" ref={downs}>{item.downs}</span>
         </button>
       </div>
     </li>
@@ -622,6 +701,7 @@ function Search({
         }}
       >
         <input
+          id="song-search"
           className="input grow"
           placeholder={searchAsYouType ? "Search songs or artists" : "Song and artist, then Search"}
           value={q}
@@ -684,9 +764,8 @@ function HostSettings({
   act: (path: string, body: unknown, success?: string) => Promise<void>;
 }) {
   const { room } = state;
+  const youtube = room.provider === "youtube";
   const set = (patch: Record<string, unknown>) => act("host", { action: "settings", ...patch }, "Saved");
-  const people = Math.max(state.guests.length, 1);
-  const votesFor = (ratio: number) => Math.max(1, Math.ceil(people * ratio));
   const skipOptions = [
     { ratio: 0.34, label: "A third" },
     { ratio: 0.5, label: "Half" },
@@ -697,168 +776,90 @@ function HostSettings({
   const currentSkip = skipOptions.reduce((best, o) =>
     Math.abs(o.ratio - room.skip_ratio) < Math.abs(best.ratio - room.skip_ratio) ? o : best,
   );
-  const needed = votesFor(room.skip_ratio);
 
   return (
-    <>
-      <h2>Host controls</h2>
-      <section className="card settings stack">
-        <div className="setting">
-          <div className="grow">
-            <div className="setting-title">Let guests add songs and vote</div>
-            <div className="setting-help">
-              {room.voting_open
-                ? "On. Everyone can request songs and vote."
-                : "Paused. Guests can't add songs. What's already lined up still plays."}
-            </div>
-          </div>
-          <button
-            className={`switch${room.voting_open ? " on" : ""}`}
-            role="switch"
-            aria-checked={room.voting_open}
-            aria-label="Let guests add songs and vote"
-            onClick={() => set({ voting_open: !room.voting_open })}
-          >
-            <span />
+    <section id="settings" className="card settings stack" aria-label="Settings">
+      <Choice
+        title="Quick setup"
+        options={[
+          {
+            label: "🚗 Car",
+            on: room.mode === "car",
+            pick: () =>
+              set({ mode: "car", skip_ratio: 0.5, max_pending_per_guest: 2, ...(youtube && { data_saver: true }) }),
+          },
+          {
+            label: "🎉 Party",
+            on: room.mode === "party",
+            pick: () =>
+              set({ mode: "party", skip_ratio: 0.75, max_pending_per_guest: 1, ...(youtube && { data_saver: false }) }),
+          },
+        ]}
+      />
+      <Choice
+        title="Votes to skip"
+        options={skipOptions.map((o) => ({
+          label: o.label,
+          on: o === currentSkip,
+          pick: () => set({ skip_ratio: o.ratio }),
+        }))}
+      />
+      <Choice
+        title="Songs each"
+        options={[1, 2, 3, 5].map((n) => ({
+          label: String(n),
+          on: room.max_pending_per_guest === n,
+          pick: () => set({ max_pending_per_guest: n }),
+        }))}
+      />
+      <Toggle
+        title="Guests can add songs"
+        on={room.voting_open}
+        onChange={() => set({ voting_open: !room.voting_open })}
+      />
+      <Toggle title="Lock session" on={room.locked} onChange={() => set({ locked: !room.locked })} />
+      {youtube && (
+        <Toggle title="Save data" on={room.data_saver} onChange={() => set({ data_saver: !room.data_saver })} />
+      )}
+    </section>
+  );
+}
+
+function Choice({
+  title,
+  options,
+}: {
+  title: string;
+  options: { label: string; on: boolean; pick: () => void }[];
+}) {
+  return (
+    <div className="setting-block" role="group" aria-label={title}>
+      <div className="setting-title">{title}</div>
+      <div className="seg">
+        {options.map((o) => (
+          <button key={o.label} className={o.on ? "on" : ""} aria-pressed={o.on} onClick={o.pick}>
+            {o.label}
           </button>
-        </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
-        <div className="setting">
-          <div className="grow">
-            <div className="setting-title">Lock the session</div>
-            <div className="setting-help">
-              {room.locked
-                ? "Locked. Nobody new can join. Everyone already here stays."
-                : "Open. Anyone with the code or link can join."}
-            </div>
-          </div>
-          <button
-            className={`switch${room.locked ? " on" : ""}`}
-            role="switch"
-            aria-checked={room.locked}
-            aria-label="Lock the session"
-            onClick={() => set({ locked: !room.locked })}
-          >
-            <span />
-          </button>
-        </div>
-
-        {room.provider === "youtube" && (
-          <div className="setting">
-            <div className="grow">
-              <div className="setting-title">Save mobile data</div>
-              <div className="setting-help">
-                {room.data_saver
-                  ? "On. Small video player, low quality. Best in the car."
-                  : "Off. Big, sharp video. Best on Wi-Fi with a TV."}
-              </div>
-            </div>
-            <button
-              className={`switch${room.data_saver ? " on" : ""}`}
-              role="switch"
-              aria-checked={room.data_saver}
-              aria-label="Save mobile data"
-              onClick={() => set({ data_saver: !room.data_saver })}
-            >
-              <span />
-            </button>
-          </div>
-        )}
-
-        <div className="setting-block">
-          <div className="setting-title">How many people must vote to skip a song?</div>
-          <div className="seg">
-            {skipOptions.map((o) => (
-              <button
-                key={o.ratio}
-                className={o === currentSkip ? "on" : ""}
-                onClick={() => set({ skip_ratio: o.ratio })}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          <div className="setting-help">
-            With {people} {people === 1 ? "person" : "people"} here now, a song is skipped after{" "}
-            <b>
-              {needed} skip vote{needed === 1 ? "" : "s"}
-            </b>
-            . You can always skip straight away with ⏭ Skip now.
-          </div>
-        </div>
-
-        <div className="setting-block">
-          <div className="setting-title">How many songs can each person have waiting?</div>
-          <div className="seg">
-            {[1, 2, 3, 5].map((n) => (
-              <button
-                key={n}
-                className={room.max_pending_per_guest === n ? "on" : ""}
-                onClick={() => set({ max_pending_per_guest: n })}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
-          <div className="setting-help">
-            Stops one person filling the list. Once one of their songs plays, they can add another. You (the host) have
-            no limit.
-          </div>
-        </div>
-
-        <div className="setting-block">
-          <div className="setting-title">Quick setup</div>
-          <div className="seg">
-            <button
-              className={room.mode === "car" ? "on" : ""}
-              onClick={() =>
-                set({
-                  mode: "car",
-                  skip_ratio: 0.5,
-                  max_pending_per_guest: 2,
-                  ...(room.provider === "youtube" ? { data_saver: true } : {}),
-                })
-              }
-            >
-              🚗 Car
-            </button>
-            <button
-              className={room.mode === "party" ? "on" : ""}
-              onClick={() =>
-                set({
-                  mode: "party",
-                  skip_ratio: 0.75,
-                  max_pending_per_guest: 1,
-                  ...(room.provider === "youtube" ? { data_saver: false } : {}),
-                })
-              }
-            >
-              🎉 Party
-            </button>
-          </div>
-          <div className="setting-help">
-            Car: half the car skips a song, 2 songs each
-            {room.provider === "youtube" ? ", data saver on" : ""}. Party: most of the room skips, 1 song each
-            {room.provider === "youtube" ? ", big player" : ""}. You can still change anything above.
-          </div>
-        </div>
-
-        <button
-          className="btn block danger"
-          style={{ marginTop: 8 }}
-          onClick={() => {
-            if (confirm("End this session for everyone?")) act("host", { action: "end" });
-          }}
-        >
-          End session
-        </button>
-      </section>
-      <p className="muted small">
-        {room.provider === "youtube"
-          ? "This screen is the player: keep it open and on. The winning song plays when the current one ends."
-          : "Keep Spotify playing on your phone. Jukevibe adds the winning song to your Spotify queue about 25 seconds before each song ends."}
-      </p>
-    </>
+function Toggle({ title, on, onChange }: { title: string; on: boolean; onChange: () => void }) {
+  return (
+    <div className="setting">
+      <div className="setting-title grow">{title}</div>
+      <button
+        className={`switch${on ? " on" : ""}`}
+        role="switch"
+        aria-checked={on}
+        aria-label={title}
+        onClick={onChange}
+      >
+        <span />
+      </button>
+    </div>
   );
 }
 
