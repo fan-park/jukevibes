@@ -70,13 +70,13 @@ function install(p: Record<string, string>) {
       if (body.action === "skip") next();
     }
     if (action === "advance") return ok({ track: null });
-    if (action === "search") return ok({ tracks: [] });
+    if (action === "search") return ok({ tracks: [["s1", "Golden Mile", "Sunday Skaters"], ["s2", "Umgeni Morning", "The Umgeni Set"], ["s3", "Night Drive Home To The Valley", "Coastal Drift"]].map(([id, name, artists], i) => ({ id, name, artists, image: cover(["#5b8cff", "#ff8a3d", "#1fa28a"][i], "#7a1fa2"), duration_ms: 201000 + i * 7000 })) });
     if (action !== "state") return ok();
     return ok({
       room: { ...room },
       me: { id: me, nickname: isHost ? "Sam" : "Mia", is_host: isHost, genre_vote: genre, pending: isHost ? 0 : 1 },
       now_playing: np && { ...np, fetched_at: "" },
-      up_next: null,
+      up_next: p.next ? { track_id: "z", name: "Point Road Shuffle", artists: "Kesh & the Quarters", image: cover("#d8572b", "#ffd23d"), requested_by: "Leo", duration_ms: 200000 } : null,
       queue: queue.map((q) => ({ ...q })),
       skip,
       genres: genre ? [{ genre, votes: 1 }] : [],

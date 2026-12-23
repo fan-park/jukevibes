@@ -808,3 +808,27 @@ h2 {
 .source-link:hover {
   color: var(--text);
 }
+
+.spotify-logo {
+  display: block;
+  width: fit-content;
+  margin: 11px 0;
+  line-height: 0;
+}
+
+/* Beside a song, the space under the logo comes from the bar or card around it. */
+.sub + .spotify-logo {
+  margin-bottom: 3px;
+}
+
+.list-end {
+  margin-top: 10px;
+}
+
+.list-end:empty {
+  display: none;
+}
+
+.list-end .spotify-logo {
+  margin: 11px 0;
+}

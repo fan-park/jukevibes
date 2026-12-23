@@ -69,6 +69,32 @@ function SourceLink({ provider, trackId }: { provider: Provider; trackId: string
   );
 }
 
+/**
+ * Spotify's own logo file, as they ask for next to their content: the white one on dark, unchanged,
+ * at least 70px wide, with half the icon's height clear around it. Links to the song, or to Spotify.
+ */
+function SpotifyLogo({ trackId }: { trackId?: string }) {
+  return (
+    <a
+      className="spotify-logo"
+      href={trackId ? sourceUrl("spotify", trackId) : "https://open.spotify.com"}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <img src="/spotify-logo-white.svg" alt="Open Spotify" width={76} height={21} />
+    </a>
+  );
+}
+
+/** One song on its own carries the Spotify logo as its link; YouTube songs keep the text link. */
+function SongLink({ provider, trackId }: { provider: Provider; trackId: string }) {
+  return provider === "spotify" ? (
+    <SpotifyLogo trackId={trackId} />
+  ) : (
+    <SourceLink provider={provider} trackId={trackId} />
+  );
+}
+
 /** Skip has its own icon, so it never looks like voting a waiting song down. */
 function SkipIcon() {
   return (
@@ -135,7 +161,7 @@ function NowPlaying({
               {!np.is_playing && "Paused · "}
               {np.artists}
             </div>
-            {!underVideo && <SourceLink provider={provider} trackId={np.id} />}
+            {!underVideo && <SongLink provider={provider} trackId={np.id} />}
           </div>
         </div>
         {!isHost && <SkipVote skip={skip} label="Skip" onVote={vote} />}
@@ -293,7 +319,6 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
   };
   const myIndex = state.queue.findIndex((q) => q.mine);
   const visibleQueue = showAll ? state.queue : state.queue.slice(0, SHORT_LIST);
-  const hiddenCount = state.queue.length - visibleQueue.length;
 
   /** A YouTube host's own screen is the player. */
   const videoHere = me.is_host && room.provider === "youtube";
@@ -388,7 +413,7 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                 {state.up_next.artists}
                 {state.up_next.requested_by ? ` · ${state.up_next.requested_by}` : " · genre pick"}
               </div>
-              <SourceLink provider={room.provider} trackId={state.up_next.track_id} />
+              <SongLink provider={room.provider} trackId={state.up_next.track_id} />
             </div>
           </section>
         </>
@@ -451,11 +476,14 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
                 </>
               )}
             </ul>
-            {state.queue.length > SHORT_LIST && (
-              <button className="btn small block" style={{ marginTop: 10 }} onClick={() => setShowAll((v) => !v)}>
-                {showAll ? "Show top 5 only" : `Show all ${state.queue.length} songs (${hiddenCount} more)`}
-              </button>
-            )}
+            <div className="row list-end">
+              {room.provider === "spotify" && <SpotifyLogo />}
+              {state.queue.length > SHORT_LIST && (
+                <button className="btn small grow" onClick={() => setShowAll((v) => !v)}>
+                  {showAll ? "Show top 5 only" : `Show all ${state.queue.length} songs`}
+                </button>
+              )}
+            </div>
           </>
         )}
       </section>
@@ -728,6 +756,7 @@ function Search({
       )}
       {busy && <div className="muted small">Searching…</div>}
       {error && <p className="error">{error}</p>}
+      {results.length > 0 && provider === "spotify" && <SpotifyLogo />}
       {results.length > 0 && (
         <ul className="list">
           {results.map((t) => (
