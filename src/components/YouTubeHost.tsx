@@ -197,7 +197,7 @@ export default function YouTubeHost({
           {ready ? "▶ Start the music" : "Loading player…"}
         </button>
       ) : (
-        <p className="muted small">
+        <p className="muted small" style={{ margin: "12px 0 0" }}>
           {idle ? "Waiting for a song. Add one below." : "Keep this screen open. It\u2019s the speaker."}
         </p>
       )}
