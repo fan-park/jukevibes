@@ -209,12 +209,6 @@ h2 {
   flex-shrink: 0;
 }
 
-.art.big {
-  width: 84px;
-  height: 84px;
-  border-radius: 14px;
-}
-
 .title {
   font-weight: 700;
   white-space: nowrap;
@@ -230,20 +224,6 @@ h2 {
   text-overflow: ellipsis;
 }
 
-.progress {
-  height: 4px;
-  background: var(--panel-2);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-top: 14px;
-}
-
-.progress > div {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  transition: width 1s linear;
-}
-
 .pill {
   display: inline-block;
   font-size: 12px;
@@ -252,11 +232,6 @@ h2 {
   border-radius: 999px;
   background: var(--panel-2);
   color: var(--muted);
-}
-
-.pill.hot {
-  background: rgba(255, 138, 61, 0.15);
-  color: var(--accent);
 }
 
 .list {
@@ -275,6 +250,12 @@ h2 {
 
 .list li:last-child {
   border-bottom: 0;
+}
+
+/* Solid rows, so a song sliding past another stays readable. */
+.songs li {
+  position: relative;
+  background: var(--panel);
 }
 
 .votes {
@@ -482,20 +463,11 @@ h2 {
   font-weight: 700;
 }
 
-.setting-help {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.4;
-  margin-top: 3px;
+.settings {
+  margin-top: 16px;
 }
 
-.setting-help b {
-  color: var(--text);
-}
-
-.settings > .setting + .setting,
-.settings > * + .setting-block,
-.settings > .setting-block + * {
+.settings > * + * {
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
@@ -560,18 +532,15 @@ h2 {
   color: var(--bg);
 }
 
-/* Sticky mini player: always shows what's on and the skip button while scrolling. */
-.mini {
+/* The playing song. Pinned, so what's on and the skip button are always in reach. */
+.now.pinned {
   position: sticky;
   top: calc(env(safe-area-inset-top) + 8px);
   z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 10px;
   margin: 14px -4px 0;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: 14px;
-  background: rgba(33, 29, 43, 0.92);
+  background: rgba(33, 29, 43, 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--line);
@@ -579,27 +548,108 @@ h2 {
   overflow: hidden;
 }
 
-.mini .art {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
+.now-actions {
+  margin-top: 10px;
 }
 
-.mini .title {
-  font-size: 14px;
+.now-actions .btn {
+  flex: 1;
 }
 
-.mini .sub {
-  font-size: 12px;
-}
-
-.mini-progress {
+.now-progress {
   position: absolute;
   left: 0;
   bottom: 0;
-  height: 2px;
+  height: 3px;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
   transition: width 1s linear;
+}
+
+.btn.skip,
+.now-actions .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 14px;
+}
+
+.btn.skip.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(255, 138, 61, 0.1);
+}
+
+.btn.solid {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+/* A section title with an action on the right. */
+.heading {
+  margin: 14px 0 -4px;
+}
+
+.heading h2 {
+  margin: 14px 0;
+}
+
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.settings-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 14px;
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+/* Vote counts: a block of their own so they can bounce, with digits of equal width. */
+.count {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.fade-in {
+  animation: fade-in 0.45s ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The slide and bounce in motion.ts check this setting too. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 .pos {
@@ -612,7 +662,7 @@ h2 {
 }
 
 .list li.is-mine {
-  background: rgba(255, 138, 61, 0.07);
+  background: #271c20;
   margin: 0 -8px;
   padding-left: 8px;
   padding-right: 8px;

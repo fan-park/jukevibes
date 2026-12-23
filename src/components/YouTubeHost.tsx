@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { RoomState } from "@/lib/shared";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -41,12 +41,15 @@ export default function YouTubeHost({
   receivedAt,
   refresh,
   flash,
+  children,
 }: {
   base: string;
   state: RoomState;
   receivedAt: number;
   refresh: () => Promise<void>;
   flash: (msg: string) => void;
+  /** The playing song and its skip buttons, shown under the video. */
+  children?: ReactNode;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const player = useRef<any>(null);
@@ -188,22 +191,14 @@ export default function YouTubeHost({
   return (
     <section className="card stack" style={{ marginTop: 16 }}>
       <div className={`yt-frame${state.room.data_saver ? " saver" : ""}`} ref={mount} />
-      {state.room.data_saver && (
-        <p className="muted small" style={{ margin: 0 }}>
-          📉 Data saver on: small player so YouTube streams at low quality. Turn it off in Host controls for a TV.
-        </p>
-      )}
+      {started && children}
       {!started ? (
         <button className="btn primary block" disabled={!ready} onClick={start}>
           {ready ? "▶ Start the music" : "Loading player…"}
         </button>
-      ) : idle ? (
-        <p className="muted small" style={{ margin: 0 }}>
-          Waiting for requests. Songs start playing here as soon as someone adds one.
-        </p>
       ) : (
-        <p className="muted small" style={{ margin: 0 }}>
-          Keep this screen on and open — this is the speaker. Connect your phone or laptop to the car or speaker.
+        <p className="muted small">
+          {idle ? "Waiting for a song. Add one below." : "Keep this screen open. It\u2019s the speaker."}
         </p>
       )}
     </section>
