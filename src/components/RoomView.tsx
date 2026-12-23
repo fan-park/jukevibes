@@ -60,11 +60,11 @@ function Art({ src, href }: { src: string | null; href?: string }) {
   );
 }
 
-/** "Open in Spotify" / "Watch on YouTube": the link back each song needs. */
+/** "Open Spotify" (their wording) / "Watch on YouTube": the link back each song needs. */
 function SourceLink({ provider, trackId }: { provider: Provider; trackId: string }) {
   return (
     <a className="source-link" href={sourceUrl(provider, trackId)} target="_blank" rel="noopener noreferrer">
-      {provider === "youtube" ? "Watch on YouTube" : "Open in Spotify"}
+      {provider === "youtube" ? "Watch on YouTube" : "Open Spotify"}
     </a>
   );
 }
@@ -122,10 +122,14 @@ function NowPlaying({
   return (
     <section className={underVideo ? "now" : "now pinned"} aria-label="Now playing">
       <div className="row">
-        {/* The key makes a new song fade in. */}
-        <div className="row grow fade-in" key={np.id}>
-          {!underVideo && <Art src={np.image} href={sourceUrl(provider, np.id)} />}
-          <div className="grow">
+        {/* The key makes a new song fade in. Spotify doesn't allow its covers to be animated. */}
+        <div className="row grow" key={np.id}>
+          {!underVideo && (
+            <div className={provider === "youtube" ? "fade-in" : undefined}>
+              <Art src={np.image} href={sourceUrl(provider, np.id)} />
+            </div>
+          )}
+          <div className="grow fade-in">
             <div className="title">{np.name}</div>
             <div className="sub">
               {!np.is_playing && "Paused · "}
