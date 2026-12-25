@@ -173,6 +173,11 @@ async function checkLock(room: Room, nowIso: string): Promise<string | null> {
   return !locked || locked.status !== "queued" || stale ? null : lockedId;
 }
 
+/** A new song starts with no skip votes, so votes from the last time it played don't count again. */
+async function clearSkipVotes(roomId: string): Promise<void> {
+  await db().from("skip_votes").delete().eq("room_id", roomId);
+}
+
 /**
  * YouTube rooms: the host's page is the player and reports progress. Near the end of a
  * song we lock in the winner so everyone sees "up next"; the host page then asks
@@ -241,6 +246,7 @@ export async function advance(room: Room): Promise<NowPlaying | null> {
     is_playing: true,
     fetched_at: nowIso,
   };
+  await clearSkipVotes(room.id);
   await db()
     .from("rooms")
     .update({ now_playing: nowPlaying, locked_request_id: null, last_skipped_track_id: null, last_active_at: nowIso })
@@ -273,14 +279,16 @@ async function tickSpotify(room: Room): Promise<Room> {
       ? { ...playing.track, progress_ms: playing.progress_ms, is_playing: playing.is_playing, fetched_at: nowIso }
       : null;
 
-    if (playing && playing.track.id !== room.now_playing?.id) {
-      // A new song started. If it was one we queued, mark it played.
+    const newSong = !!playing && playing.track.id !== room.now_playing?.id;
+    if (newSong) {
+      // If it was one we queued, mark it played.
       await db()
         .from("requests")
         .update({ status: "played", played_at: nowIso })
         .eq("room_id", room.id)
         .eq("status", "queued")
         .eq("track_id", playing.track.id);
+      await clearSkipVotes(room.id);
     }
 
     let lockedId = await checkLock(room, nowIso);
@@ -297,7 +305,13 @@ async function tickSpotify(room: Room): Promise<Room> {
       }
     }
 
-    const updates = { now_playing: nowPlaying, locked_request_id: lockedId, last_active_at: nowIso };
+    const updates = {
+      now_playing: nowPlaying,
+      locked_request_id: lockedId,
+      last_active_at: nowIso,
+      // Forget the last skip, so a song that was skipped before can be skipped again.
+      ...(newSong && { last_skipped_track_id: null }),
+    };
     await db().from("rooms").update(updates).eq("id", room.id);
     return { ...room, ...updates };
   } catch (err) {
@@ -322,7 +336,18 @@ export async function voteSkip(room: Room, guest: Guest): Promise<{ skipped: boo
     activeGuests(room.id),
   ]);
   if ((count ?? 0) < skipVotesNeeded(room, guests.length)) return { skipped: false };
-  return { skipped: await forceSkip(room, track.id) };
+  try {
+    return { skipped: await forceSkip(room, track.id) };
+  } catch (err) {
+    // Take this vote back, or pressing Skip again would only remove it instead of retrying.
+    await db()
+      .from("skip_votes")
+      .delete()
+      .eq("room_id", room.id)
+      .eq("track_id", track.id)
+      .eq("guest_id", guest.id);
+    throw err;
+  }
 }
 
 /** Short pause so Spotify has taken the queued song before we ask it to skip. */
@@ -354,9 +379,25 @@ async function queueNextBeforeSkip(room: Room): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLE_MS));
 }
 
+/** Forgets that a song was skipped, so the next press can skip it. */
+async function releaseSkip(roomId: string, trackId: string): Promise<void> {
+  await db()
+    .from("rooms")
+    .update({ last_skipped_track_id: null })
+    .eq("id", roomId)
+    .eq("last_skipped_track_id", trackId);
+}
+
 export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
+  // Only one press at a time gets past here, so two quick presses skip once.
   const { data: claimed } = await db().rpc("claim_skip", { p_room_id: room.id, p_track_id: trackId });
   if (!claimed) return false;
+  // A late press can land just after the next song started. Don't skip that one too.
+  const { data: fresh } = await db().from("rooms").select("now_playing").eq("id", room.id).maybeSingle();
+  if (fresh && (fresh.now_playing as NowPlaying | null)?.id !== trackId) {
+    await releaseSkip(room.id, trackId);
+    return false;
+  }
   // YouTube rooms: the host's player sees the skip signal on its next poll and advances.
   if (room.provider === "youtube") return true;
   // Spotify only gets our pick in the last few seconds of a song. A skip before then would
@@ -366,7 +407,12 @@ export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
   } catch (err) {
     console.error("couldn't queue the next song before skipping", room.code, err);
   }
-  await skipNext(room.id);
+  try {
+    await skipNext(room.id);
+  } catch (err) {
+    await releaseSkip(room.id, trackId);
+    throw err;
+  }
   // Let the next poll re-read Spotify straight away.
   await db().from("room_secrets").update({ last_tick_at: null }).eq("room_id", room.id);
   return true;
