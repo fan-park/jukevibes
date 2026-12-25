@@ -79,3 +79,12 @@ npm run dev                  # http://127.0.0.1:3000 (Spotify doesn't allow "loc
 ```
 
 Schema: `supabase/migrations/`.
+
+## Tests
+
+```bash
+npm test   # Node 22.15 or newer, nothing to install
+```
+
+They run the real routes and queue engine against a pretend Spotify, YouTube and database (`tests/support/`),
+so they never touch a live session.
