@@ -23,7 +23,7 @@ export const spotify = {
       skipFailsFor: 0,
       /** How long Spotify takes to answer when a song is queued. */
       queueTakesMs: 0,
-      /** Things that happen while Spotify is answering, by address, such as "/api/token" for a new login. */
+      /** Things that happen while Spotify or YouTube is answering, by address, such as "/api/token" for a new login. */
       during: {},
       /** The account that logs in. */
       account: "host-account",
@@ -113,7 +113,7 @@ const video = (id) => ({
 export async function fakeFetch(input) {
   const url = new URL(input);
   await new Promise((r) => setTimeout(r, 5));
-  if (url.hostname.endsWith("spotify.com")) await spotify.during[url.pathname]?.();
+  await spotify.during[url.pathname]?.();
   let res = null;
   if (url.origin === "https://api.spotify.com") res = spotifyApi(url.pathname.replace("/v1", ""), url.searchParams);
   if (url.href === "https://accounts.spotify.com/api/token") {
