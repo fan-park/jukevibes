@@ -165,6 +165,13 @@ export async function withinLimit(key: string, windowSeconds: number, max: numbe
   return data === true;
 }
 
+/** Whether a limit is already used up. It only looks: asking doesn't count as a hit. */
+export async function usedUp(key: string, windowSeconds: number, max: number): Promise<boolean> {
+  const { data } = await db().from("rate_limits").select("window_start, count").eq("key", key).maybeSingle();
+  if (!data || Date.now() - new Date(data.window_start).getTime() > windowSeconds * 1000) return false;
+  return data.count >= max;
+}
+
 export function tooMany(message = "Slow down a little and try again in a minute.") {
   return jsonError(429, message);
 }

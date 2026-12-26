@@ -100,7 +100,8 @@ async function loadQueue(roomId: string) {
   return rank((pending.data ?? []) as RequestRow[], (votes.data ?? []) as VoteRow[], guestsWithPlays);
 }
 
-async function genreFallback(room: Room): Promise<RequestRow | null> {
+/** Adds a song from the top genre. "taken" when someone asked for that same song at that moment. */
+async function genreFallback(room: Room): Promise<RequestRow | "taken" | null> {
   const guests = await activeGuests(room.id, GENRE_WINDOW_MS);
   const counts = new Map<string, number>();
   for (const g of guests) if (g.genre_vote) counts.set(g.genre_vote, (counts.get(g.genre_vote) ?? 0) + 1);
@@ -135,6 +136,7 @@ async function genreFallback(room: Room): Promise<RequestRow | null> {
     })
     .select("*")
     .single();
+  if (error?.code === "23505") return "taken";
   if (error) throw error;
   return data as RequestRow;
 }
@@ -148,6 +150,7 @@ async function lockNext(room: Room): Promise<RequestRow | "nothing" | "taken"> {
   // Songs the room has voted down (net negative) are passed over.
   const next = ranked.find((r) => r.score >= 0)?.request ?? (await genreFallback(room));
   if (!next) return "nothing";
+  if (next === "taken") return "taken";
   await db().from("requests").update({ queued_at: new Date().toISOString() }).eq("id", next.id);
   const { data } = await db()
     .from("rooms")

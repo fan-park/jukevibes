@@ -55,13 +55,17 @@ const TABLES = {
     key: ["provider", "query"],
     row: () => ({ provider: null, query: null, results: null, created_at: now() }),
   },
+  rate_limits: { key: ["key"], row: () => ({ key: null, window_start: now(), count: 0 }) },
   cron_nonces: { key: ["nonce"], row: () => ({ nonce: null, created_at: now() }) },
 };
 
 const data = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 
-/** For the pretend parties (tests/parties): the rows as they are now, and a call after every write. */
-export const inside = { rows: (table) => data[table], onWrite: null };
+/**
+ * For the pretend parties (tests/parties): the rows as they are now, and a call after every write.
+ * `limits` turns the limits on.
+ */
+export const inside = { rows: (table) => data[table], onWrite: null, limits: false };
 const written = (table, action, rows, before) => inside.onWrite?.(table, action, rows, before);
 
 /** Something the stand-in doesn't know. The app might swallow the error, so note it as a problem too. */
@@ -89,8 +93,14 @@ const FUNCTIONS = {
     written("rooms", "update", [row], [before]);
     return true;
   },
-  // Rate limits aren't tested, so nobody is ever over one.
-  rate_hit: () => true,
+  // Nobody is ever over a limit, unless a test turns the limits on.
+  rate_hit({ p_key, p_window, p_max }) {
+    if (!inside.limits) return true;
+    let row = data.rate_limits.find((r) => r.key === p_key);
+    if (!row) data.rate_limits.push((row = { ...TABLES.rate_limits.row(), key: p_key }));
+    if (age(row.window_start) > p_window * 1000) Object.assign(row, { window_start: now(), count: 0 });
+    return ++row.count <= p_max;
+  },
 };
 
 class Query {
@@ -149,6 +159,10 @@ class Query {
   neq(column, value) { return this.#where(column, (v) => v !== null && v !== value); }
   gte(column, value) { return this.#where(column, (v) => v !== null && v >= value); }
   is(column, value) { return this.#where(column, (v) => v === value); }
+  not(column, test, value) {
+    if (test !== "is") unknown(`not("${test}")`);
+    return this.#where(column, (v) => v !== value);
+  }
   in(column, values) { return this.#where(column, (v) => values.includes(v)); }
 
   order(column, { ascending = true } = {}) {
@@ -161,6 +175,12 @@ class Query {
   single() { this.#one = "single"; return this; }
   maybeSingle() { this.#one = "maybe"; return this; }
 
+  /** The index requests_one_waiting: a session has one waiting entry per song. */
+  #alreadyWaiting(rows, row) {
+    if (this.#table !== "requests" || row.status !== "pending") return false;
+    return rows.some((r) => r !== row && r.id !== row.id && r.status === "pending" && r.room_id === row.room_id && r.track_id === row.track_id);
+  }
+
   #insert(rows) {
     const { key, row: blank } = TABLES[this.#table];
     const row = { ...blank(), ...structuredClone(this.#values) };
@@ -170,7 +190,7 @@ class Query {
       if (this.#options?.ignoreDuplicates) return [];
       return [Object.assign(same, structuredClone(this.#values))];
     }
-    if (same || codeTaken) throw Object.assign(new Error("duplicate key"), { code: "23505" });
+    if (same || codeTaken || this.#alreadyWaiting(rows, row)) throw Object.assign(new Error("duplicate key"), { code: "23505" });
     rows.push(row);
     return [row];
   }
@@ -200,6 +220,9 @@ class Query {
     } else {
       found = rows.filter((r) => this.#filters.every((f) => f(r)));
       const before = inside.onWrite && found.map((r) => ({ ...r }));
+      if (this.#action === "update" && found.some((r) => this.#alreadyWaiting(rows, { ...r, ...this.#values }))) {
+        throw Object.assign(new Error("duplicate key"), { code: "23505" });
+      }
       if (this.#action === "update") found.forEach((r) => Object.assign(r, structuredClone(this.#values)));
       if (this.#action === "delete") found = this.#delete(found);
       if (this.#action !== "select" && found.length) written(this.#table, this.#action, found, before);

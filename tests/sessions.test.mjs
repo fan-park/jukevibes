@@ -6,7 +6,7 @@ import { GET as spotifyLogin } from "@/app/api/auth/callback/route";
 import { POST as cronTick } from "@/app/api/cron/tick/route";
 import { withCookies } from "./support/next-headers.mjs";
 import { spotify } from "./support/services.mjs";
-import { hoursAgo, startSession } from "./support/session.mjs";
+import { expectErrors, hoursAgo, startSession } from "./support/session.mjs";
 
 /** Everyone left this many hours ago, and the session has been quiet since. */
 async function leftAlone(session, hours) {
@@ -64,6 +64,28 @@ describe("a host who starts a new Spotify session", () => {
     assert.equal((await theirs.row()).ended_at, null);
     const { data: started } = await db().from("rooms").select("ended_at").eq("code", code).single();
     assert.equal(started.ended_at, null);
+  });
+});
+
+describe("a session that ends while Spotify is renewing the login", () => {
+  test("stays without a login, and doesn't use the new one", async () => {
+    expectErrors();
+    const session = await startSession();
+    await db().from("room_secrets").update({ token_expires_at: hoursAgo(1) }).eq("room_id", session.id);
+    spotify.during["/api/token"] = () => session.host.hostAction({ action: "end" });
+    spotify.playing = "BrandNewOne";
+    await session.tick();
+    await assertEnded(session);
+    assert.notEqual((await session.row()).now_playing.id, "BrandNewOne");
+  });
+
+  test("a session that goes on keeps the new login", async () => {
+    const session = await startSession();
+    await db().from("room_secrets").update({ token_expires_at: hoursAgo(1) }).eq("room_id", session.id);
+    spotify.playing = "BrandNewOne";
+    await session.tick();
+    assert.equal((await session.row()).now_playing.id, "BrandNewOne");
+    assert.ok(new Date((await session.secrets()).token_expires_at) > new Date());
   });
 });
 

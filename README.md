@@ -42,7 +42,8 @@ engine runs even when no page is open.
   Ended Spotify sessions are deleted after 5 days (Spotify Developer Policy I.1.2), YouTube ones after 30.
 - The pg_cron scheduler authenticates with a one-time code (`cron_nonces`) per call; no shared secret.
 - Rate limits (`rate_limits` + `rate_hit()`): session creation, joins, wrong codes, requests, votes,
-  skips, genre votes and searches. YouTube searches have per-session and overall daily caps.
+  skips, genre votes and searches. YouTube searches have per-network, per-session and
+  overall daily caps. The counters are cleared within a day.
 - Hosts can remove guests and lock a session.
 - Security headers in `next.config.ts` (no framing, nosniff, HSTS, permissions policy).
 
