@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { jsonError, requireGuest, tooMany, withinLimit } from "@/lib/server";
+import { clientKey, jsonError, requireGuest, tooMany, withinLimit } from "@/lib/server";
 import { searchFor } from "@/lib/music";
 import { YouTubeQuotaError } from "@/lib/youtube";
 
@@ -14,7 +14,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   if (q.length < 2) return NextResponse.json({ tracks: [] });
   if (!(await withinLimit(`search:${auth.guest.id}`, 60, 15))) return tooMany("Too many searches. Wait a minute.");
   try {
-    return NextResponse.json({ tracks: await searchFor(auth.room, q) });
+    return NextResponse.json({ tracks: await searchFor(auth.room, q, await clientKey()) });
   } catch (err) {
     console.error(err);
     if (err instanceof YouTubeQuotaError) {

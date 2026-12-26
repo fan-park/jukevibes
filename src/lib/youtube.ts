@@ -7,10 +7,12 @@ const API = "https://www.googleapis.com/youtube/v3";
 const CACHE_DAYS = 7;
 /**
  * The project gets about 100 YouTube searches a day in total. Keep a little in reserve, and
- * stop any one session from using more than its share. Cached searches don't count.
+ * stop any one session or network from using more than its share. Cached searches don't count.
  */
 const DAILY_SEARCHES_TOTAL = 90;
 const DAILY_SEARCHES_PER_SESSION = 30;
+/** The same as one session gets, so a party that's all on one Wi-Fi never notices it. */
+const DAILY_SEARCHES_PER_NETWORK = 30;
 
 export class YouTubeQuotaError extends Error {}
 
@@ -81,7 +83,8 @@ export async function ytVideos(ids: string[]): Promise<Track[]> {
   return [...ordered.filter((t) => t.kind === "audio"), ...ordered.filter((t) => t.kind !== "audio")];
 }
 
-export async function ytSearch(query: string, roomId?: string): Promise<Track[]> {
+/** `network` is the clientKey() of whoever typed the search. Genre picks, which nobody types, have none. */
+export async function ytSearch(query: string, roomId?: string, network?: string): Promise<Track[]> {
   const norm = query.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 100);
   if (norm.length < 2) return [];
 
@@ -95,6 +98,10 @@ export async function ytSearch(query: string, roomId?: string): Promise<Track[]>
     .maybeSingle();
   if (cached) return cached.results as Track[];
 
+  // The network goes first, so a search it turns down doesn't count against the session.
+  if (network && !(await withinLimit(`yt:net:${network}`, 86_400, DAILY_SEARCHES_PER_NETWORK))) {
+    throw new YouTubeQuotaError("Your network has used today's new YouTube searches. Songs already searched still work.");
+  }
   if (roomId && !(await withinLimit(`yt:room:${roomId}`, 86_400, DAILY_SEARCHES_PER_SESSION))) {
     throw new YouTubeQuotaError("This session has used today's new YouTube searches. Songs already searched still work.");
   }

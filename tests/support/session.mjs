@@ -9,6 +9,7 @@ import * as genreRoute from "@/app/api/rooms/[code]/genre/route";
 import * as hostRoute from "@/app/api/rooms/[code]/host/route";
 import * as playerRoute from "@/app/api/rooms/[code]/player/route";
 import * as requestsRoute from "@/app/api/rooms/[code]/requests/route";
+import * as searchRoute from "@/app/api/rooms/[code]/search/route";
 import * as skipRoute from "@/app/api/rooms/[code]/skip/route";
 import * as stateRoute from "@/app/api/rooms/[code]/state/route";
 import * as voteRoute from "@/app/api/rooms/[code]/vote/route";
@@ -54,10 +55,10 @@ export async function startSession({ provider = "spotify", guests = 1, account =
   };
   await must(db().from("room_secrets").insert({ room_id: room.id, host_token_hash: "x", ...login }));
 
-  async function call(route, method, jar, body) {
-    const req = new Request("http://127.0.0.1:3000", { method, body: body && JSON.stringify(body) });
+  async function call(route, method, jar, body, { query = "", network } = {}) {
+    const req = new Request(`http://127.0.0.1:3000/${query}`, { method, body: body && JSON.stringify(body) });
     const params = Promise.resolve({ code: room.code });
-    const res = await withCookies(jar, () => route[method](req, { params }));
+    const res = await withCookies(jar, () => route[method](req, { params }), network);
     return { status: res.status, ...(await res.json()) };
   }
 
@@ -71,6 +72,8 @@ export async function startSession({ provider = "spotify", guests = 1, account =
       id,
       /** What their screen shows. */
       screen: () => call(stateRoute, "GET", jar),
+      /** Searches for a song, from their own Wi-Fi or mobile network. */
+      search: (q, network) => call(searchRoute, "GET", jar, null, { query: `?q=${encodeURIComponent(q)}`, network }),
       request: (trackId) => post(requestsRoute, { trackId }),
       vote: async (trackId, value) => post(voteRoute, { requestId: (await session.request(trackId)).id, value }),
       /** A guest's skip button: votes to skip, or takes the vote back. `seen` is what their screen shows. */

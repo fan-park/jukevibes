@@ -1,8 +1,23 @@
 import { NextResponse } from "next/server";
-import { db, jsonError, readJson, requireGuest, tooMany, withinLimit } from "@/lib/server";
+import { db, jsonError, readJson, requireGuest, tooMany, withinLimit, type Guest, type Room } from "@/lib/server";
 import { trackFor, validTrackId } from "@/lib/music";
 
 export const dynamic = "force-dynamic";
+
+/** Votes for a song that's already waiting. False if it isn't waiting (any more). */
+async function voteForWaiting(room: Room, guest: Guest, trackId: string): Promise<boolean> {
+  const { data: waiting } = await db()
+    .from("requests")
+    .select("id")
+    .eq("room_id", room.id)
+    .eq("track_id", trackId)
+    .eq("status", "pending")
+    .limit(1)
+    .maybeSingle();
+  if (!waiting) return false;
+  await db().from("votes").upsert({ request_id: waiting.id, guest_id: guest.id, room_id: room.id, value: 1 });
+  return true;
+}
 
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
@@ -17,20 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
   if (!validTrackId(room, trackId)) return jsonError(400, "Unknown song");
 
   // Already requested? Count it as an upvote instead of a duplicate.
-  const { data: dup } = await db()
-    .from("requests")
-    .select("id")
-    .eq("room_id", room.id)
-    .eq("track_id", trackId)
-    .eq("status", "pending")
-    .limit(1)
-    .maybeSingle();
-  if (dup) {
-    await db()
-      .from("votes")
-      .upsert({ request_id: dup.id, guest_id: guest.id, room_id: room.id, value: 1 });
-    return NextResponse.json({ ok: true, duplicate: true });
-  }
+  if (await voteForWaiting(room, guest, trackId)) return NextResponse.json({ ok: true, duplicate: true });
 
   if (!guest.is_host) {
     const { count } = await db()
@@ -70,6 +72,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     })
     .select("id")
     .single();
+  // The database keeps one waiting entry per song, so someone else got there a moment before us.
+  if (error?.code === "23505" && (await voteForWaiting(room, guest, track.id))) {
+    return NextResponse.json({ ok: true, duplicate: true });
+  }
   if (error || !data) return jsonError(500, "Couldn't add your request");
 
   await db().from("votes").insert({ request_id: data.id, guest_id: guest.id, room_id: room.id, value: 1 });

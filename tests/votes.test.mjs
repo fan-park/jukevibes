@@ -118,6 +118,39 @@ describe("one person, one vote", () => {
     assert.equal(queue.find((q) => q.track_id === A).ups, 2);
   });
 
+  test("two people asking for the same song at the same moment share one entry", async () => {
+    // The second one is a little later each time, so every order of the two gets a turn.
+    for (let wait = 0; wait < 25; wait++) {
+      const { host, guests } = await startSession({ guests: 2 });
+      const later = async () => {
+        for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r));
+        return guests[1].request(A);
+      };
+      const answers = await Promise.all([guests[0].request(A), later()]);
+      assert.deepEqual(answers.map((a) => a.status), [200, 200]);
+      const { queue } = await host.screen();
+      assert.deepEqual(queue.map((q) => [q.track_id, q.ups]), [[A, 2]], `${wait} steps apart`);
+    }
+  });
+
+  test("a song someone asks for just as the genre picks it plays once", async (t) => {
+    const { host, guests } = await startSession({ guests: 2 });
+    await guests[0].pickGenre("amapiano");
+    t.mock.method(Math, "random", () => 0); // the genre picks its first song
+    spotify.during["/v1/search"] = () => guests[1].request("amapiano0");
+    await host.skipNow();
+    assert.deepEqual(spotify.queued, ["amapiano0"]);
+    assert.deepEqual(await list(host), []);
+  });
+
+  test("the same song can be asked for again once it has played", async () => {
+    const session = await startSession({ guests: 2 });
+    await session.guests[0].request(A);
+    await session.changeRequest(A, { status: "played" });
+    assert.equal((await session.guests[1].request(A)).status, 200);
+    assert.deepEqual(await list(session.host), [A]);
+  });
+
   test("a song that's locked in or played can't be voted on", async () => {
     const session = await threeRequests();
     await session.changeRequest(A, { status: "queued" });

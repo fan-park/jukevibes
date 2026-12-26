@@ -135,6 +135,17 @@ async function genreFallback(room: Room): Promise<RequestRow | null> {
     })
     .select("*")
     .single();
+  if (error?.code === "23505") {
+    // Someone asked for this very song a moment ago, and a song has one waiting entry. Play that one.
+    const { data: waiting } = await db()
+      .from("requests")
+      .select("*")
+      .eq("room_id", room.id)
+      .eq("track_id", track.id)
+      .eq("status", "pending")
+      .maybeSingle();
+    return waiting as RequestRow | null;
+  }
   if (error) throw error;
   return data as RequestRow;
 }
