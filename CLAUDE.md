@@ -28,6 +28,7 @@ A bug fix comes with a test that fails without it. Tests must never use the live
 | `src/lib/spotify.ts`, `youtube.ts` | Calls to each service. `music.ts` picks the right one. |
 | `src/app/api/` | The routes. `rooms/[code]/` holds every button in a session. |
 | `src/components/RoomView.tsx` | Every screen in a session, for host and guests. |
+| `src/app/globals.css`, `src/components/Arch.tsx` | The jukebox look: colours, neon arch, song cards and keys. |
 | `src/components/YouTubeHost.tsx` | The YouTube player. The host's open page is the speaker. |
 | `supabase/migrations/` | The database. |
 | `tests/` | The tests. `tests/support/` holds the pretend services. |

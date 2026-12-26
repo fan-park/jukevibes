@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 const MODES = [
-  { value: "car", label: "🚗 Car" },
-  { value: "party", label: "🎉 Party" },
+  { value: "car", label: "Car" },
+  { value: "party", label: "Party" },
 ] as const;
 
 const SERVICES = [
@@ -28,7 +28,7 @@ export default function StartSession({ startOpen = false }: { startOpen?: boolea
   if (!open) {
     return (
       <button
-        className="btn primary block"
+        className="main"
         onClick={() => {
           tapped.current = true;
           setOpen(true);
@@ -44,18 +44,16 @@ export default function StartSession({ startOpen = false }: { startOpen?: boolea
     <form
       ref={form}
       tabIndex={-1}
-      className="card stack start fade-in"
+      className="start"
       aria-label="Start a session"
       action={spotify ? "/api/auth/login" : "/api/rooms/create"}
       method="get"
     >
-      <div className="title">Start a session</div>
       <div className="seg" role="group" aria-label="Where are you?">
         {MODES.map((m) => (
           <button
             key={m.value}
             type="button"
-            className={mode === m.value ? "on" : ""}
             aria-pressed={mode === m.value}
             onClick={() => setMode(m.value)}
           >
@@ -64,10 +62,10 @@ export default function StartSession({ startOpen = false }: { startOpen?: boolea
         ))}
       </div>
       <input type="hidden" name="mode" value={mode} />
-      <fieldset className="services">
+      <fieldset>
         <legend>Play music from</legend>
         {SERVICES.map((s) => (
-          <label key={s.value} className={`service${service === s.value ? " on" : ""}`}>
+          <label key={s.value} className="service">
             <input
               type="radio"
               name="service"
@@ -77,22 +75,18 @@ export default function StartSession({ startOpen = false }: { startOpen?: boolea
             />
             <span>
               <b>{s.name}</b>
-              <span className="muted small">{s.note}</span>
+              {s.note}
             </span>
           </label>
         ))}
       </fieldset>
       {!spotify && (
-        <input
-          className="input"
-          name="name"
-          placeholder="Your name"
-          aria-label="Your name"
-          maxLength={24}
-          autoComplete="given-name"
-        />
+        <div>
+          <label htmlFor="host-name">Your name</label>
+          <input id="host-name" className="input" name="name" maxLength={24} autoComplete="given-name" />
+        </div>
       )}
-      <button className="btn primary block">{spotify ? "Continue with Spotify" : "Start"}</button>
+      <button className="main">{spotify ? "Continue with Spotify" : "Start session"}</button>
     </form>
   );
 }

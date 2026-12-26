@@ -10,25 +10,26 @@ export default function JoinForm() {
 
   return (
     <form
-      className="stack"
       onSubmit={(e) => {
         e.preventDefault();
         if (clean.length >= 4) router.push(`/r/${clean}`);
       }}
     >
-      <input
-        className="input code-input"
-        placeholder="CODE"
-        value={clean}
-        onChange={(e) => setCode(e.target.value)}
-        autoCapitalize="characters"
-        autoComplete="off"
-        inputMode="text"
-        aria-label="Session code"
-      />
-      <button className="btn block" disabled={clean.length < 4}>
-        Join
-      </button>
+      <label htmlFor="code">Got a code?</label>
+      <div className="join">
+        <input
+          id="code"
+          className="input code-input"
+          value={clean}
+          onChange={(e) => setCode(e.target.value)}
+          autoCapitalize="characters"
+          autoComplete="off"
+          inputMode="text"
+        />
+        <button className="key" disabled={clean.length < 4}>
+          Join
+        </button>
+      </div>
     </form>
   );
 }

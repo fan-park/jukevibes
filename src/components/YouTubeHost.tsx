@@ -172,18 +172,22 @@ export default function YouTubeHost({
   };
 
   return (
-    <section className="card stack" style={{ marginTop: 16 }}>
-      <div className={`yt-frame${state.room.data_saver ? " saver" : ""}`} ref={mount} />
-      {started && children}
-      {!started ? (
-        <button className="btn primary block" disabled={!ready} onClick={start}>
-          {ready ? "▶ Start the music" : "Loading player…"}
-        </button>
+    <div className="player">
+      <div className="screen">
+        <div className={`yt-frame${state.room.data_saver ? " saver" : ""}`} ref={mount} />
+      </div>
+      {started ? (
+        <>
+          {children}
+          <p className="note">
+            {idle ? "Waiting for a song. Add one to start." : "Keep this screen open. The music plays from here."}
+          </p>
+        </>
       ) : (
-        <p className="muted small" style={{ margin: "12px 0 0" }}>
-          {idle ? "Waiting for a song. Add one below." : "Keep this screen open. It\u2019s the speaker."}
-        </p>
+        <button className="main" disabled={!ready} onClick={start}>
+          {ready ? "Start the music" : "Loading player…"}
+        </button>
       )}
-    </section>
+    </div>
   );
 }

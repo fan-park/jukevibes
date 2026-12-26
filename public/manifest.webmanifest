@@ -4,7 +4,7 @@
   "description": "The room picks the music.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0d0b14",
-  "theme_color": "#0d0b14",
+  "background_color": "#08272f",
+  "theme_color": "#08272f",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }

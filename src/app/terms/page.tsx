@@ -1,43 +1,39 @@
 import type { Metadata } from "next";
+import { Brand } from "@/components/Arch";
 
 export const metadata: Metadata = { title: "Terms · Jukevibe" };
 
 export default function Terms() {
   return (
-    <main className="wrap stack">
-      <div className="brand">
-        <img src="/icon.svg" alt="" />
-        <a href="/" style={{ textDecoration: "none" }}>
-          Jukevibe
-        </a>
-      </div>
+    <main className="wrap legal">
+      <Brand home />
       <h1>Terms of use</h1>
       <p className="lead">
         Jukevibe is run by Super Fan (Pty) Ltd, South Africa. By hosting or joining a session you agree to these
         terms.
       </p>
 
-      <section className="card stack">
-        <div className="title">What Jukevibe is</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>What Jukevibe is</h2>
+        <p>
           A free way for people in a car or at a party to request songs and vote on what plays next. Jukevibe
           doesn&apos;t play or store music itself. Spotify sessions play through the host&apos;s own Spotify app,
           and YouTube sessions play through YouTube&apos;s player on the host&apos;s device.
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">Personal use only</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>Personal use only</h2>
+        <p>
           Use Jukevibe for your own rides and get-togethers. Don&apos;t use it to play music in a shop, bar,
           restaurant, gym, venue or any other business, or at a public event. Spotify and YouTube don&apos;t allow
           their music to be played publicly that way.
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">Hosts</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>Hosts</h2>
+        <p>
           Spotify hosts need their own Spotify Premium account, and Spotify&apos;s own terms apply to it. You can
           end a session at any time, which disconnects your Spotify account straight away. You can also remove
           Jukevibe&apos;s access in your Spotify account settings under Apps. As host you choose who joins and can
@@ -45,47 +41,47 @@ export default function Terms() {
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">Guests</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>Guests</h2>
+        <p>
           Pick a name that isn&apos;t offensive and don&apos;t pretend to be someone else. Don&apos;t try to break,
           overload or get around the limits of the service. The host or we can remove you from a session.
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">Not for children</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>Not for children</h2>
+        <p>
           Jukevibe isn&apos;t made for children. Hosts must be old enough to hold their own Spotify or YouTube
           account.
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">Spotify and YouTube</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>Spotify and YouTube</h2>
+        <p>
           Song names, artists and cover art come from Spotify or YouTube, and each song links back to where it
           came from. Jukevibe isn&apos;t made, endorsed or sponsored by Spotify or YouTube. Spotify is a trademark
           of Spotify AB, and YouTube is a trademark of Google LLC.
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">No guarantees</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>No guarantees</h2>
+        <p>
           Jukevibe is provided as it is. It may be down, change or stop, and Spotify or YouTube may change what it
           can do. As far as the law allows, Super Fan (Pty) Ltd isn&apos;t responsible for losses from using it.
         </p>
       </section>
 
-      <section className="card stack">
-        <div className="title">Your data</div>
-        <p className="muted" style={{ margin: 0 }}>
+      <section>
+        <h2>Your data</h2>
+        <p>
           What we keep and for how long is on the <a href="/privacy">privacy page</a>.
         </p>
       </section>
 
-      <p className="muted small">Questions: officialsuperfanhq@gmail.com · Last updated 11 December 2026</p>
+      <p className="small">Questions: officialsuperfanhq@gmail.com · Last updated 11 December 2026</p>
     </main>
   );
 }
