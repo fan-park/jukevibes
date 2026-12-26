@@ -56,6 +56,8 @@ export type RoomState = {
   me: { id: string; nickname: string; is_host: boolean; genre_vote: string | null; pending: number };
   now_playing: {
     id: string;
+    /** YouTube rooms: new each time a song plays, so the same song twice in a row counts as two. */
+    play_id: string | null;
     name: string;
     artists: string;
     image: string | null;

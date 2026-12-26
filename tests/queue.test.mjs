@@ -111,6 +111,18 @@ describe("near the end of a song", () => {
     assert.deepEqual((await session.host.screen()).queue, []);
   });
 
+  test("nor while it's on its way to Spotify", async () => {
+    const session = await sessionWithRequests();
+    const { id } = await session.request(TOP);
+    spotify.secondsLeft(20);
+    spotify.queueTakesMs = 100;
+    const engine = session.tick();
+    while (!spotify.queued.length) await new Promise((r) => setTimeout(r, 1));
+    assert.equal((await session.host.hostAction({ action: "remove", requestId: id })).status, 409);
+    await engine;
+    assert.equal((await session.request(TOP)).status, "queued");
+  });
+
   test("when it starts, it leaves the list and the next one can be locked in", async () => {
     const session = await sessionWithRequests();
     spotify.secondsLeft(20);
@@ -203,16 +215,13 @@ describe("someone asks for the song that's already on", () => {
     assert.equal(spotify.playing, LOW);
   });
 
-  test("dragging the song back doesn't count as playing it again", async () => {
-    const session = await startSession({ guests: 1 });
-    await session.guests[0].voteSkip(); // Spotify says "skipped", then the host drags the new song back
+  test("dragging the song back a bit doesn't count as playing it again", async () => {
+    const session = await askedAgain();
+    spotify.secondsLeft(10);
     await session.tick();
-    await session.guests[0].request(LOW);
     spotify.secondsLeft(20);
     await session.tick();
-    spotify.secondsLeft(150);
-    await session.tick();
-    assert.equal((await session.request(LOW)).status, "queued");
-    assert.deepEqual(spotify.queued, [LOW]);
+    assert.equal((await session.request(HOST_SONG)).status, "queued");
+    assert.deepEqual(spotify.queued, [HOST_SONG]);
   });
 });

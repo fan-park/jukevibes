@@ -101,4 +101,3 @@ npm run parties -- --seed 17                  # replay one, with everything that
 
 A seed always gives the same party, until the app or the simulator changes. How often people press things and how
 slow phones are is guesswork, so use the counts to compare two versions of the code, not to predict a real party.
-The host's YouTube page is copied by hand in `party.mjs`, so change both together.

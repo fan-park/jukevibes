@@ -79,7 +79,7 @@ export async function startSession({ provider = "spotify", guests = 1, account =
       /** The host's "Skip now" button. */
       skipNow: (seen) => post(hostRoute, { action: "skip", trackId: seen }),
       hostAction: (body) => post(hostRoute, body),
-      /** The host's YouTube player asking what to play next. `after` is the video it was on. */
+      /** The host's YouTube player asking what to play next. `after` is the play it was on. */
       advance: (after) => post(advanceRoute, after && { after }),
       /** The host's YouTube player saying where it is in a video. */
       report: (videoId) => post(playerRoute, { videoId, positionMs: 199_000, durationMs: 200_000, playing: true }),

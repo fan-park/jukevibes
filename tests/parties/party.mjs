@@ -5,6 +5,7 @@
  * Nothing in here judges the app. It tells the referee (rules.mjs) what happened, and that decides.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { HostPlayer } from "@/lib/host-player";
 import { GENRES } from "@/lib/shared";
 import { db } from "@/lib/server";
 import * as callbackRoute from "@/app/api/auth/callback/route";
@@ -144,7 +145,7 @@ class Party {
   }
   onEnd() {
     if (this.what.provider === "spotify") this.next();
-    else this.people[0].page.advance("ended");
+    else this.people[0].page.player.advance();
   }
   /** The host drags the song forwards or backwards. */
   seek(ms) {
@@ -293,7 +294,7 @@ class Person {
     if (answer.status !== 200) return void (this.left ||= answer.status === 401);
     this.screen = answer; // like the app: whichever answer arrives last is shown
     this.sawScreen();
-    this.page?.react();
+    this.page?.player.react(answer);
   }
 
   /** A button in the app: send it, then load the session again. */
@@ -429,87 +430,52 @@ class Person {
   }
 }
 
-/** The host's YouTube page. This follows src/components/YouTubeHost.tsx step by step: keep them the same. */
+/** The host's YouTube page: the app's own HostPlayer, with a pretend video player and signal. */
 class YouTubePage {
-  current = null;
-  busy = false;
-  idle = true;
-  lastIdleTry = 0;
-  started = false;
-
   constructor(host) {
     this.host = host;
-    clock.after(host.random.between(3, 20) * SECOND, () => this.begin());
+    this.player = new HostPlayer({
+      ask: async (after) => {
+        party.tell("page asks", { play: party.play });
+        try {
+          return await host.send(advanceRoute, "POST", { after });
+        } catch (e) {
+          party.tell("page heard nothing");
+          throw e;
+        }
+      },
+      play: (track, startMs) => this.load(track.id, startMs),
+      stop: () => {
+        party.tell("page has nothing to play");
+        clock.cancel(party.loading);
+        party.stop("moved on");
+      },
+      flash: () => {},
+      refresh: () => host.refresh(),
+    });
+    this.player.mount();
+    clock.after(host.random.between(3, 20) * SECOND, () => this.player.start(host.screen?.now_playing ?? null));
     this.report();
   }
-  begin() {
-    this.started = true;
-    const np = this.host.screen?.now_playing;
-    if (np) this.load(np.id, "resume");
-    else {
-      this.lastIdleTry = clock.now();
-      this.advance("start");
-    }
-  }
-  load(id, why) {
-    this.current = id;
-    this.idle = false;
-    party.stop(why);
+  load(id) {
+    party.tell("page plays", { id });
+    party.stop("moved on");
+    clock.cancel(party.loading);
     party.loading = clock.after(party.delays.between(300, 1500), () => {
       if (party.over) return;
-      if (new Random(`blocked ${id}`).chance(0.03)) return void this.advance("can't play");
+      if (new Random(`blocked ${id}`).chance(0.03)) return void this.player.advance();
       party.start(id, "app");
     });
-  }
-  async advance(why) {
-    party.tell("page asks", { why, busy: this.busy, play: party.play, song: this.current });
-    if (this.busy) return;
-    this.busy = true;
-    clock.cancel(this.retry);
-    let tryAgain = true;
-    try {
-      const { status, track, moved } = await this.host.send(advanceRoute, "POST", { after: this.current });
-      tryAgain = status >= 500;
-      if (status !== 200) throw new Error("advance failed");
-      const same = !moved && track?.id === this.current;
-      if (!same) clock.cancel(party.loading);
-      party.tell("page told", { why, id: track?.id ?? null, same });
-      if (track) {
-        if (!same) this.load(track.id, why);
-      } else {
-        this.current = null;
-        this.idle = true;
-        party.stop(why);
-      }
-    } catch {
-      party.tell("page failed", { why });
-      if (tryAgain) this.retry = clock.after(3 * SECOND, () => party.over || this.advance(why));
-    } finally {
-      this.busy = false;
-      this.host.refresh();
-    }
   }
   async report() {
     while (!party.over) {
       await clock.sleep(3 * SECOND);
-      if (!this.current || party.over) continue;
-      const positionMs = party.play ? party.position() : lengthOf(this.current);
-      const body = { videoId: this.current, positionMs, durationMs: lengthOf(this.current), playing: !!party.play };
+      const { videoId } = this.player;
+      if (!videoId || party.over) continue;
+      const positionMs = party.play ? party.position() : lengthOf(videoId);
+      const body = { videoId, positionMs, durationMs: lengthOf(videoId), playing: !!party.play };
       this.host.send(playerRoute, "POST", body).catch(() => {});
     }
-  }
-  react() {
-    const { room, now_playing, queue, up_next, genres } = this.host.screen;
-    if (!this.started || party.over) return;
-    if (room.skip_signal && this.current && now_playing?.id === this.current) return void this.advance("skip");
-    const something = queue.length > 0 || !!up_next || genres.length > 0;
-    clock.cancel(this.tryIdle);
-    if (!this.idle || !something) return;
-    this.tryIdle = clock.after(this.lastIdleTry + 10 * SECOND - clock.now(), () => {
-      if (party.over || !this.idle) return;
-      this.lastIdleTry = clock.now();
-      this.advance("idle");
-    });
   }
 }
 
@@ -559,6 +525,7 @@ export async function playParty(seed, tell, wanted) {
   await going;
   party.tell("end", { errors: problems.logged.filter((p) => !/pretend|failed: (502|404)$/.test(p)) });
   party.over = true;
+  host.page?.player.unmount();
   clock.cancel(party.ending);
   await clock.run();
   inside.onWrite = null;

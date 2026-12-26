@@ -144,7 +144,7 @@ export class Referee {
     this.#queued.push(id);
     if (waiting.length) this.#break("two queued", `${id} joined ${waiting.join(", ")}`);
   }
-  "page told"({ id, same }) { if (id && !same) this.#queued.push(id); }
+  "page plays"({ id }) { this.#queued.push(id); }
 
   /* ---------- skips and buttons ---------- */
 
@@ -161,8 +161,8 @@ export class Referee {
     if (said) this.#asked.push(press);
     if (said && press.play && press.play.id === press.song) press.check = this.now + 12 * SECOND;
   }
-  "page asks"({ why, busy, play }) {
-    if (why !== "skip" || busy || !play) return;
+  "page asks"({ play }) {
+    if (!play) return; // the video ended or couldn't play, so it has to move on
     const wanted = this.#pressed.some((p) => p.song === play.id && p.t > play.from - 10 * SECOND); // or while it was loading
     if (!wanted) this.#break("skipped by nobody", `${play.id} was cut off after ${Math.round((this.now - play.from) / SECOND)} seconds`);
   }

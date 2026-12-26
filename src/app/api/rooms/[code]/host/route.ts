@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
       if (!room.now_playing) return jsonError(409, "Nothing is playing");
       if (pressedForAnOldSong(room, body.trackId)) return jsonError(409, "That song is already over");
       try {
-        await forceSkip(room, room.now_playing.id);
+        if (!(await forceSkip(room, room.now_playing.id))) return jsonError(409, "That song is already over");
       } catch (err) {
         console.error(err);
         return jsonError(502, "Spotify didn't skip. Is Spotify open on your phone?");
@@ -25,14 +25,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
       return NextResponse.json({ ok: true });
     }
     case "remove": {
+      const requestId = String(body.requestId ?? "");
+      const tooLate = "Too late to remove that song. It's no longer on the list";
+      if (requestId === room.locked_request_id) return jsonError(409, tooLate); // it may already be on its way to the player
       const { data: removed } = await db()
         .from("requests")
         .update({ status: "removed" })
-        .eq("id", String(body.requestId ?? ""))
+        .eq("id", requestId)
         .eq("room_id", room.id)
         .eq("status", "pending")
         .select("id");
-      if (!removed?.length) return jsonError(409, "Too late to remove that song. It's no longer on the list");
+      if (!removed?.length) return jsonError(409, tooLate);
       return NextResponse.json({ ok: true });
     }
     case "settings": {

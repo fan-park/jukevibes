@@ -139,20 +139,15 @@ async function genreFallback(room: Room): Promise<RequestRow | null> {
   return data as RequestRow;
 }
 
-async function pickNext(room: Room): Promise<RequestRow | null> {
-  const ranked = await loadQueue(room.id);
-  // Songs the room has voted down (net negative) are passed over.
-  const best = ranked.find((r) => r.score >= 0);
-  if (best) return best.request;
-  return genreFallback(room);
-}
-
 /**
  * Picks the next song and locks it in. The engine and a skip can both be here at once, but the
  * database lets only one of them lock a song, so the other can't line up a second one.
  */
 async function lockNext(room: Room): Promise<RequestRow | "nothing" | "taken"> {
-  const next = await pickNext(room);
+  const ranked = await loadQueue(room.id);
+  // Songs the room has voted down (net negative) are passed over.
+  const best = ranked.find((r) => r.score >= 0)?.request;
+  const next = best ?? (await genreFallback(room));
   if (!next) return "nothing";
   await db().from("requests").update({ queued_at: new Date().toISOString() }).eq("id", next.id);
   const { data } = await db()
@@ -161,7 +156,9 @@ async function lockNext(room: Room): Promise<RequestRow | "nothing" | "taken"> {
     .eq("id", room.id)
     .is("locked_request_id", null)
     .select("id");
-  return data?.length ? next : "taken";
+  if (data?.length) return next;
+  if (!best) await db().from("requests").delete().eq("id", next.id); // a genre song nobody will hear
+  return "taken";
 }
 
 async function unlock(roomId: string, requestId: string): Promise<void> {
@@ -248,26 +245,22 @@ async function tickPlayerRoom(room: Room): Promise<Room> {
 }
 
 /**
- * Host page asks for the next song when a video ends or is skipped. Returns the locked-in
- * winner, or picks one now. Marks it played and makes it the room's now-playing.
+ * Host page asks for the next song when a video ends or is skipped. Plays the locked-in winner, or
+ * picks one now. `moved` is false when another request got there first: then `track` is what's on.
  */
-export async function advance(room: Room): Promise<NowPlaying | null> {
+export async function advance(room: Room): Promise<{ track: NowPlaying | null; moved: boolean }> {
   const nowIso = new Date().toISOString();
   let next = await lockedSong(room.id);
+  let lockedHere = false;
   for (let tries = 0; !next && tries < 3; tries++) {
     const picked = await lockNext(room);
     if (picked === "nothing") break;
+    lockedHere = picked !== "taken";
     next = picked === "taken" ? await lockedSong(room.id) : picked;
   }
-
-  if (!next) {
-    await db().from("rooms").update({ now_playing: null, last_skipped_track_id: null }).eq("id", room.id);
-    return null;
-  }
-
-  await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", next.id);
-  const nowPlaying: NowPlaying = {
+  const track: NowPlaying | null = next && {
     id: next.track_id,
+    play_id: next.id,
     uri: next.uri,
     name: next.name,
     artists: next.artists,
@@ -277,13 +270,29 @@ export async function advance(room: Room): Promise<NowPlaying | null> {
     is_playing: true,
     fetched_at: nowIso,
   };
-  await clearSkipVotes(room.id);
-  await db()
+
+  // Only one request can move the room on from a play, so asking twice never skips a song.
+  const from = room.now_playing?.play_id;
+  const step = db()
     .from("rooms")
-    .update({ now_playing: nowPlaying, last_skipped_track_id: null, last_active_at: nowIso })
+    .update({ now_playing: track, last_skipped_track_id: null, last_active_at: nowIso })
     .eq("id", room.id);
-  await unlock(room.id, next.id);
-  return nowPlaying;
+  const { data: moved, error } = await (
+    from ? step.eq("now_playing->>play_id", from) : step.is("now_playing->>play_id", null)
+  ).select("id");
+  if (error) throw error;
+  if (!moved?.length) {
+    if (next && lockedHere) await unlock(room.id, next.id);
+    const { data: fresh } = await db().from("rooms").select("now_playing").eq("id", room.id).single();
+    return { track: (fresh?.now_playing as NowPlaying | null) ?? null, moved: false };
+  }
+
+  if (next) {
+    await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", next.id);
+    await unlock(room.id, next.id);
+  }
+  await clearSkipVotes(room.id);
+  return { track, moved: true };
 }
 
 /** The song that's locked in right now, as the database has it. */
@@ -311,15 +320,20 @@ export async function reportPlayer(
     is_playing: report.playing,
     fetched_at: new Date().toISOString(),
   };
-  // Only while that video is still the one that's on. A report that arrives late must not put it back.
-  await db().from("rooms").update({ now_playing: updated }).eq("id", room.id).eq("now_playing->>id", report.videoId);
+  // Only if nothing changed since we looked, so a report that arrives late can't put an old video back.
+  await db()
+    .from("rooms")
+    .update({ now_playing: updated })
+    .eq("id", room.id)
+    .eq("now_playing->>fetched_at", np.fetched_at);
 }
 
-/** True when a song is further back than it should be by now: it plays again, or was dragged back. */
-function startedOver(before: NowPlaying | null, playing: { progress_ms: number; is_playing: boolean }): boolean {
+/** True when the song that was on has gone back to its start since we last looked. */
+function startedOver(before: NowPlaying | null, playing: { progress_ms: number }): boolean {
   if (!before) return false;
-  const since = before.is_playing && playing.is_playing ? Date.now() - new Date(before.fetched_at).getTime() : 0;
-  return playing.progress_ms < before.progress_ms + since - 3_000;
+  const since = Date.now() - new Date(before.fetched_at).getTime();
+  const wentBack = playing.progress_ms < before.progress_ms + since - 2_000;
+  return wentBack && playing.progress_ms < since + 2_000;
 }
 
 async function tickSpotify(room: Room): Promise<Room> {
@@ -341,7 +355,7 @@ async function tickSpotify(room: Room): Promise<Room> {
         .eq("track_id", playing.track.id)
         .select("id");
       // The same song from the start is only a new song if someone asked for it again.
-      // Otherwise the host just dragged it back.
+      // Otherwise the host just played it from the start.
       if (started?.length) newSong = true;
       if (newSong) await clearSkipVotes(room.id);
     }
@@ -585,6 +599,7 @@ export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
     now_playing: np
       ? {
           id: np.id,
+          play_id: np.play_id ?? null,
           name: np.name,
           artists: np.artists,
           image: np.image,
