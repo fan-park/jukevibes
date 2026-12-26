@@ -33,7 +33,10 @@ export class HostPlayer {
   private started = false;
   private busy = false;
   private failures = 0;
+  /** The last ask that found nothing playing, or failed. */
   private lastTry = 0;
+  /** The play whose skip we've already asked about, so a failed one doesn't ask non-stop. */
+  private skipping: string | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private idleTry: ReturnType<typeof setTimeout> | null = null;
 
@@ -80,7 +83,7 @@ export class HostPlayer {
     if (this.busy) return;
     this.busy = true;
     this.cancel();
-    this.lastTry = Date.now();
+    if (!this.playing) this.lastTry = Date.now();
     let tryAgain = true;
     try {
       const { status, track, moved, error } = await this.page.ask(this.playId);
@@ -94,6 +97,7 @@ export class HostPlayer {
       } else if (moved !== false || !this.isOn(track)) this.play(track);
       // Otherwise this was an old question, and the right video is already on.
     } catch (e) {
+      this.lastTry = Date.now();
       this.page.flash((e as Error).message);
       // Without this, one lost answer on a bad signal would stop the music for good.
       if (tryAgain && this.open) {
@@ -116,7 +120,9 @@ export class HostPlayer {
     this.idleTry = null;
     if (!this.started || this.busy) return;
     // Screens can arrive late, so check that the skip is for the play that's on now.
-    if (!this.retry && state.room.skip_signal && state.now_playing && this.isOn(state.now_playing)) {
+    const skip = state.room.skip_signal && !!state.now_playing && this.isOn(state.now_playing);
+    if (skip && !(this.retry && this.skipping === this.playId)) {
+      this.skipping = this.playId;
       void this.advance();
       return;
     }

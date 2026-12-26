@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
       if (!room.now_playing) return jsonError(409, "Nothing is playing");
       if (pressedForAnOldSong(room, body)) return jsonError(409, "That song is already over");
       try {
-        if (!(await forceSkip(room, room.now_playing.id))) return jsonError(409, "Already skipped. Give it a moment");
+        if (!(await forceSkip(room, room.now_playing.id))) return jsonError(409, "That song is over, or already being skipped");
       } catch (err) {
         console.error(err);
         return jsonError(502, "Spotify didn't skip. Is Spotify open on your phone?");
@@ -26,6 +26,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     }
     case "remove": {
       const requestId = String(body.requestId ?? "");
+      const tooLate = "Too late to remove that song. It's no longer on the list";
+      if (requestId === room.locked_request_id) return jsonError(409, tooLate);
       const { data: removed } = await db()
         .from("requests")
         .update({ status: "removed" })
@@ -33,11 +35,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
         .eq("room_id", room.id)
         .eq("status", "pending")
         .select("id");
-      // A song that's locked in may already be on its way to the player.
-      const { data: now } = await db().from("rooms").select("locked_request_id").eq("id", room.id).single();
-      if (!removed?.length || now?.locked_request_id === requestId) {
-        return jsonError(409, "Too late to remove that song. It's no longer on the list");
+      if (!removed?.length) return jsonError(409, tooLate);
+      // If it was locked in at that very moment, it's already on its way to the player, so undo this.
+      const [{ data: now }, { data: song }] = await Promise.all([
+        db().from("rooms").select("locked_request_id").eq("id", room.id).single(),
+        db().from("requests").select("status").eq("id", requestId).maybeSingle(),
+      ]);
+      if (now?.locked_request_id === requestId) {
+        await db().from("requests").update({ status: "pending" }).eq("id", requestId).eq("status", "removed");
+        return jsonError(409, tooLate);
       }
+      if (song?.status !== "removed") return jsonError(409, tooLate);
       return NextResponse.json({ ok: true });
     }
     case "settings": {

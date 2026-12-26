@@ -151,6 +151,21 @@ describe("near the end of a song", () => {
     }
   });
 
+  test("that also holds when it's a genre song, and it isn't lost", async () => {
+    for (let wait = 0; wait <= 24; wait++) {
+      spotify.reset();
+      const session = await startSession();
+      await session.guests[0].pickGenre("gqom");
+      spotify.secondsLeft(20);
+      const first = session.tick();
+      await new Promise((r) => setTimeout(r, 4));
+      for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r));
+      await Promise.all([first, session.tick()]);
+      assert.equal(spotify.queued.length, 1, `after ${wait} steps`);
+      assert.equal((await session.host.screen()).up_next.track_id, spotify.queued[0]);
+    }
+  });
+
   test("whatever the timing, a song the host was told is removed doesn't play", async () => {
     for (let wait = 0; wait <= 24; wait++) {
       const session = await sessionWithRequests();
