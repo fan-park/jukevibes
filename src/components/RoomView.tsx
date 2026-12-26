@@ -136,6 +136,9 @@ function SkipVote({ skip, label, onVote }: { skip: RoomState["skip"]; label: str
   );
 }
 
+/** The second tap must come at least this long after the first, so a double tap does nothing. */
+const SURE_AFTER_MS = 700;
+
 /** A button that removes or ends something. The first tap asks, the second does it. */
 function AskFirst({
   label,
@@ -152,6 +155,7 @@ function AskFirst({
   onSure: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const askedAt = useRef(0);
   useEffect(() => {
     if (!asking) return;
     const calm = setTimeout(() => setAsking(false), 4000);
@@ -164,8 +168,13 @@ function AskFirst({
       aria-label={name ? `${text}: ${name}` : undefined}
       onBlur={() => setAsking(false)}
       onClick={() => {
-        setAsking(!asking);
-        if (asking) onSure();
+        if (!asking) {
+          askedAt.current = Date.now();
+          setAsking(true);
+        } else if (Date.now() - askedAt.current >= SURE_AFTER_MS) {
+          setAsking(false);
+          onSure();
+        }
       }}
     >
       {text}
@@ -470,31 +479,30 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         </div>
       )}
 
-      {shown === "add" && (
-        <div className="pane">
-          <h1>Add a song</h1>
-          <Search
-            base={base}
-            provider={room.provider}
-            disabled={!room.voting_open && !me.is_host}
-            remaining={me.is_host ? null : room.max_pending_per_guest - me.pending}
-            onRequest={(t) => act("requests", { trackId: t.id }, `Added ${t.name}`)}
-          />
-          <h2 id="genres">If the requests run out, play</h2>
-          <div className="genres" role="group" aria-labelledby="genres">
-            {GENRES.map((g) => {
-              const votes = state.genres.find((x) => x.genre === g)?.votes ?? 0;
-              const on = me.genre_vote === g;
-              return (
-                <button key={g} aria-pressed={on} onClick={() => act("genre", { genre: on ? null : g })}>
-                  {g}
-                  {votes > 0 && <b>{votes}</b>}
-                </button>
-              );
-            })}
-          </div>
+      {/* Stays on the page while hidden, so a search is still there after a look at the list. */}
+      <div className="pane" hidden={shown !== "add"}>
+        <h1>Add a song</h1>
+        <Search
+          base={base}
+          provider={room.provider}
+          disabled={!room.voting_open && !me.is_host}
+          remaining={me.is_host ? null : room.max_pending_per_guest - me.pending}
+          onRequest={(t) => act("requests", { trackId: t.id }, `Added ${t.name}`)}
+        />
+        <h2 id="genres">If the requests run out, play</h2>
+        <div className="genres" role="group" aria-labelledby="genres">
+          {GENRES.map((g) => {
+            const votes = state.genres.find((x) => x.genre === g)?.votes ?? 0;
+            const on = me.genre_vote === g;
+            return (
+              <button key={g} aria-pressed={on} onClick={() => act("genre", { genre: on ? null : g })}>
+                {g}
+                {votes > 0 && <b>{votes}</b>}
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
 
       {shown === "invite" && (
         <div className="pane">
@@ -514,6 +522,9 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
             </div>
           </div>
           <ShareButtons code={room.code} roomName={room.name} flash={flash} />
+          {me.is_host && !np && !videoHere && (
+            <p className="hint">Nothing is playing yet. Press play in Spotify and Jukevibe takes it from there.</p>
+          )}
           <h2>{room.mode === "car" ? "In the car" : "At the party"}</h2>
           <ul className="people">
             {state.guests.map((g) => (
