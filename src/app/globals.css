@@ -313,12 +313,12 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 4px 11px;
   min-height: 60px;
 }
 
 .paused {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -377,6 +377,7 @@ button:disabled {
 }
 
 .under .skip {
+  padding: 3px 10px;
   margin-left: auto;
 }
 

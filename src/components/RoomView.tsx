@@ -18,7 +18,8 @@ type Track = {
 };
 type Status = "loading" | "join" | "ready" | "notfound" | "offline";
 type Tab = "vote" | "add" | "invite" | "settings";
-type Act = (path: string, body: unknown, success?: string) => Promise<void>;
+/** Sends something to the server and says so. True if it worked. */
+type Act = (path: string, body: unknown, success?: string) => Promise<boolean>;
 
 /** Without live updates, phones check every few seconds. */
 const POLL_MS = 3000;
@@ -337,8 +338,10 @@ export default function RoomView({ code, invite }: { code: string; invite?: Invi
         await api(`${base}/${path}`, { method: "POST", body: JSON.stringify(body) });
         if (success) flash(success);
         await refresh();
+        return true;
       } catch (e) {
         flash((e as Error).message);
+        return false;
       }
     },
     [base, flash, refresh],
@@ -779,10 +782,12 @@ function Search({
   provider: "spotify" | "youtube";
   disabled: boolean;
   remaining: number | null;
-  onRequest: (t: Track) => Promise<void>;
+  onRequest: (t: Track) => Promise<boolean>;
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Track[]>([]);
+  const typed = useRef(q);
+  typed.current = q;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // YouTube allows very few searches a day, so only search when the person asks.
@@ -876,7 +881,9 @@ function Search({
                   aria-label={`Add ${t.name}`}
                   disabled={remaining !== null && remaining <= 0}
                   onClick={async () => {
-                    await onRequest(t);
+                    const added = await onRequest(t);
+                    // A failed one stays, to try again. So does a new search started in the meantime.
+                    if (!added || typed.current !== q) return;
                     setQ("");
                     setResults([]);
                   }}
