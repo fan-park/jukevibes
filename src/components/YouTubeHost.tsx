@@ -143,6 +143,7 @@ export default function YouTubeHost({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           videoId: host.videoId,
+          playId: host.playId,
           positionMs: (p.getCurrentTime?.() ?? 0) * 1000,
           durationMs: (p.getDuration?.() ?? 0) * 1000,
           playing,

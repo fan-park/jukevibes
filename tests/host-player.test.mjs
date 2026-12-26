@@ -52,6 +52,31 @@ test("while it keeps failing, it waits longer each time, up to a minute", async 
   assert.ok(asked.length <= 14, `asked ${asked.length} times in 10 minutes`);
 });
 
+test("a skip that can't find a song waits too, instead of asking non-stop", async () => {
+  player.start(song("A", "1"));
+  const skipped = screen({ room: { skip_signal: true }, now_playing: song("A", "1") });
+  answers = Array.from({ length: 50 }, () => ({ status: 500 }));
+  for (let i = 0; i < 20; i++) {
+    player.react(skipped); // the page shows the same skip after every failed ask
+    await settle();
+  }
+  assert.equal(asked.length, 1);
+  await pass(3_000);
+  assert.equal(asked.length, 2);
+});
+
+test("a request that arrives during a long wait doesn't have to sit it out", async () => {
+  player.start(song("A", "1"));
+  answers = Array.from({ length: 5 }, () => ({ status: 500 }));
+  await player.advance();
+  for (const s of [3, 6, 12, 24]) await pass(s * 1_000);
+  assert.equal(asked.length, 5); // the next try is 48 seconds away
+  answers = [{ status: 200, track: song("B", "2"), moved: true }];
+  player.react(screen({ queue: [{ score: 1 }] }));
+  await pass(10_000);
+  assert.deepEqual(shown, ["A", "B"]);
+});
+
 test("it doesn't ask again when the session has ended, or the page is closed", async () => {
   player.start(song("A", "1"));
   answers = [{ status: 410, error: "This session has ended" }];
@@ -95,7 +120,7 @@ test("with nothing playing, a new request starts within 10 seconds of the last t
   assert.deepEqual(shown, ["nothing"]);
   answers = [{ status: 200, track: song("B", "2"), moved: true }];
   await pass(4_000);
-  player.react(screen({ queue: [{}] })); // the only news the page gets
+  player.react(screen({ queue: [{ score: 1 }] })); // the only news the page gets
   await pass(5_000);
   assert.equal(asked.length, 1);
   await pass(1_000);

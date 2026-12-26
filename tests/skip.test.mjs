@@ -117,12 +117,12 @@ describe("a press on a screen that's behind", () => {
     const { host, guests } = session;
     spotify.playNext();
     await session.tick(); // the app knows, but these two screens still show the song before
-    assert.equal((await host.skipNow(HOST_SONG)).status, 409);
-    assert.equal((await guests[0].voteSkip(HOST_SONG)).status, 409);
+    assert.equal((await host.skipNow({ trackId: HOST_SONG })).status, 409);
+    assert.equal((await guests[0].voteSkip({ trackId: HOST_SONG })).status, 409);
     assert.equal(spotify.skips, 0);
     assert.equal((await host.screen()).skip.votes, 0);
 
-    assert.equal((await host.skipNow(PLAYLIST[0])).status, 200);
+    assert.equal((await host.skipNow({ trackId: PLAYLIST[0] })).status, 200);
     assert.equal(spotify.skips, 1);
   });
 });
@@ -240,6 +240,15 @@ describe("YouTube sessions", () => {
     await session.host.advance(first);
     assert.equal((await session.host.advance(first)).track.id, FIRST);
     assert.equal((await session.host.screen()).now_playing.id, FIRST);
+
+    // A press or a progress report that belongs to the first time doesn't count for the second.
+    const seen = { trackId: FIRST, playId: first };
+    assert.equal((await session.host.skipNow(seen)).status, 409);
+    assert.equal((await session.guests[0].voteSkip(seen)).status, 409);
+    await session.host.report(FIRST, first);
+    const { room, now_playing } = await session.host.screen();
+    assert.deepEqual([room.skip_signal, now_playing.progress_ms], [false, 0]);
+    assert.equal((await session.host.skipNow({ trackId: FIRST, playId: now_playing.play_id })).status, 200);
   });
 
   /** Tries the two at many different moments, so a slip in timing can't hide. */

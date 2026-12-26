@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import { tick } from "@/lib/engine";
 import { db } from "@/lib/server";
 import { HOST_SONG, PLAYLIST, spotify } from "./support/services.mjs";
+import { inside } from "./support/supabase.mjs";
 import { expectErrors, minutesAgo, startSession } from "./support/session.mjs";
 
 const TOP = "TopRequest1";
@@ -121,6 +122,47 @@ describe("near the end of a song", () => {
     assert.equal((await session.host.hostAction({ action: "remove", requestId: id })).status, 409);
     await engine;
     assert.equal((await session.request(TOP)).status, "queued");
+  });
+
+  test("a song removed just as it's being locked in isn't sent", async (t) => {
+    t.after(() => (inside.onWrite = null));
+    const session = await sessionWithRequests();
+    spotify.secondsLeft(20);
+    inside.onWrite = (table, _action, [row]) => {
+      if (table === "requests" && row.track_id === TOP && row.queued_at) row.status = "removed"; // the host is quicker
+    };
+    await session.tick();
+    assert.deepEqual(spotify.queued, []);
+    inside.onWrite = null;
+    await session.tick();
+    assert.deepEqual(spotify.queued, [LOW]);
+  });
+
+  test("two runs of the engine that overlap lock in one song", async () => {
+    for (let wait = 0; wait <= 24; wait++) {
+      spotify.reset();
+      const session = await sessionWithRequests();
+      spotify.secondsLeft(20);
+      const first = session.tick();
+      await new Promise((r) => setTimeout(r, 4));
+      for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r));
+      await Promise.all([first, session.tick()]);
+      assert.equal(spotify.queued.length, 1, `after ${wait} steps`);
+    }
+  });
+
+  test("whatever the timing, a song the host was told is removed doesn't play", async () => {
+    for (let wait = 0; wait <= 24; wait++) {
+      const session = await sessionWithRequests();
+      const { id } = await session.request(TOP);
+      spotify.reset();
+      spotify.secondsLeft(20);
+      const engine = session.tick();
+      for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r));
+      const { status } = await session.host.hostAction({ action: "remove", requestId: id });
+      await engine;
+      if (status === 200) assert.deepEqual(spotify.queued.filter((id) => id === TOP), [], `after ${wait} steps`);
+    }
   });
 
   test("when it starts, it leaves the list and the next one can be locked in", async () => {

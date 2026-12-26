@@ -33,7 +33,7 @@ export class HostPlayer {
   private started = false;
   private busy = false;
   private failures = 0;
-  private lastIdleTry = 0;
+  private lastTry = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private idleTry: ReturnType<typeof setTimeout> | null = null;
 
@@ -44,6 +44,10 @@ export class HostPlayer {
   /** The video that's on, if any. */
   get videoId(): string | null {
     return this.playing?.id ?? null;
+  }
+
+  get playId(): string | null {
+    return this.playing?.play_id ?? null;
   }
 
   mount() {
@@ -63,10 +67,7 @@ export class HostPlayer {
   start(track: HostTrack | null, positionMs = 0) {
     this.started = true;
     if (track) this.play(track, positionMs);
-    else {
-      this.lastIdleTry = Date.now();
-      void this.advance();
-    }
+    else void this.advance();
   }
 
   private play(track: HostTrack, startMs = 0) {
@@ -79,9 +80,10 @@ export class HostPlayer {
     if (this.busy) return;
     this.busy = true;
     this.cancel();
+    this.lastTry = Date.now();
     let tryAgain = true;
     try {
-      const { status, track, moved, error } = await this.page.ask(this.playing?.play_id ?? null);
+      const { status, track, moved, error } = await this.page.ask(this.playId);
       // Asking again won't help if, say, the session has ended.
       tryAgain = status < 400 || status === 429 || status >= 500;
       if (status !== 200 || track === undefined) throw new Error(error || "Couldn't get the next song");
@@ -105,28 +107,24 @@ export class HostPlayer {
   }
 
   private isOn(track: HostTrack): boolean {
-    return track.id === this.playing?.id && (track.play_id ?? null) === (this.playing.play_id ?? null);
+    return track.id === this.playing?.id && (track.play_id ?? null) === this.playId;
   }
 
   /** The session changed: a skip, or a request arriving while nothing is playing. */
   react(state: RoomState) {
     if (this.idleTry) clearTimeout(this.idleTry);
     this.idleTry = null;
-    if (!this.started) return;
+    if (!this.started || this.busy) return;
     // Screens can arrive late, so check that the skip is for the play that's on now.
-    if (state.room.skip_signal && state.now_playing && this.isOn(state.now_playing)) {
+    if (!this.retry && state.room.skip_signal && state.now_playing && this.isOn(state.now_playing)) {
       void this.advance();
       return;
     }
-    const hasSomething = state.queue.length > 0 || !!state.up_next || state.genres.length > 0;
-    if (this.playing || !hasSomething || this.busy || this.retry) return;
+    const songWaiting = !!state.up_next || state.queue.some((q) => q.score >= 0);
+    // After a failed ask, only a waiting song is a reason not to sit out the longer wait.
+    const look = this.retry ? songWaiting : !this.playing && (songWaiting || state.genres.length > 0);
+    if (!look) return;
     // If the last try was too recent, wait out the rest.
-    this.idleTry = setTimeout(
-      () => {
-        this.lastIdleTry = Date.now();
-        void this.advance();
-      },
-      Math.max(0, this.lastIdleTry + IDLE_TRY_MS - Date.now()),
-    );
+    this.idleTry = setTimeout(() => this.advance(), Math.max(0, this.lastTry + IDLE_TRY_MS - Date.now()));
   }
 }

@@ -349,8 +349,9 @@ class Person {
   pressSkip(song) {
     const now = this.screen.now_playing;
     if (party.over || this.left || !this.visible || now?.id !== song || this.screen.skip.mine) return;
+    const seen = { trackId: song, playId: now.play_id };
     const press = { by: this.name, how: this.isHost && this.random.chance(0.6) ? "host" : "vote", song, t: clock.now(), play: party.play };
-    const send = () => (press.how === "host" ? this.act(hostRoute, { action: "skip", trackId: song }, press) : this.act(skipRoute, { trackId: song }, press));
+    const send = () => (press.how === "host" ? this.act(hostRoute, { action: "skip", ...seen }, press) : this.act(skipRoute, seen, press));
     party.tell("press", { press });
     send();
     if (press.how === "host" && this.random.chance(0.1)) clock.after(this.random.between(80, 400), send); // a double tap
@@ -470,10 +471,10 @@ class YouTubePage {
   async report() {
     while (!party.over) {
       await clock.sleep(3 * SECOND);
-      const { videoId } = this.player;
+      const { videoId, playId } = this.player;
       if (!videoId || party.over) continue;
       const positionMs = party.play ? party.position() : lengthOf(videoId);
-      const body = { videoId, positionMs, durationMs: lengthOf(videoId), playing: !!party.play };
+      const body = { videoId, playId, positionMs, durationMs: lengthOf(videoId), playing: !!party.play };
       this.host.send(playerRoute, "POST", body).catch(() => {});
     }
   }

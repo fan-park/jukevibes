@@ -146,8 +146,7 @@ async function genreFallback(room: Room): Promise<RequestRow | null> {
 async function lockNext(room: Room): Promise<RequestRow | "nothing" | "taken"> {
   const ranked = await loadQueue(room.id);
   // Songs the room has voted down (net negative) are passed over.
-  const best = ranked.find((r) => r.score >= 0)?.request;
-  const next = best ?? (await genreFallback(room));
+  const next = ranked.find((r) => r.score >= 0)?.request ?? (await genreFallback(room));
   if (!next) return "nothing";
   await db().from("requests").update({ queued_at: new Date().toISOString() }).eq("id", next.id);
   const { data } = await db()
@@ -156,8 +155,11 @@ async function lockNext(room: Room): Promise<RequestRow | "nothing" | "taken"> {
     .eq("id", room.id)
     .is("locked_request_id", null)
     .select("id");
-  if (data?.length) return next;
-  if (!best) await db().from("requests").delete().eq("id", next.id); // a genre song nobody will hear
+  if (!data?.length) return "taken";
+  // The host may have removed it in the meantime.
+  const { data: still } = await db().from("requests").select("status").eq("id", next.id).maybeSingle();
+  if (still?.status === "pending") return next;
+  await unlock(room.id, next.id);
   return "taken";
 }
 
@@ -309,10 +311,11 @@ async function lockedSong(roomId: string): Promise<RequestRow | null> {
 /** Progress report from the host's player. */
 export async function reportPlayer(
   room: Room,
-  report: { videoId: string; positionMs: number; durationMs: number; playing: boolean },
+  report: { videoId: string; playId?: string; positionMs: number; durationMs: number; playing: boolean },
 ) {
   const np = room.now_playing;
   if (!np || np.id !== report.videoId) return;
+  if (report.playId && np.play_id && report.playId !== np.play_id) return; // the same video, but the play before
   const updated: NowPlaying = {
     ...np,
     progress_ms: Math.max(0, Math.round(report.positionMs)),
@@ -388,11 +391,13 @@ async function tickSpotify(room: Room): Promise<Room> {
 }
 
 /**
- * True when someone pressed skip on a screen that still showed the song before. `seen` is the song
- * they saw; pages opened before an update don't send it.
+ * True when someone pressed skip on a screen that still showed the song before. The button sends what
+ * they saw; pages opened before an update don't.
  */
-export function pressedForAnOldSong(room: Room, seen: unknown): boolean {
-  return typeof seen === "string" && seen !== room.now_playing?.id;
+export function pressedForAnOldSong(room: Room, seen: { trackId?: unknown; playId?: unknown }): boolean {
+  const on = room.now_playing;
+  if (typeof seen.trackId === "string" && seen.trackId !== on?.id) return true;
+  return typeof seen.playId === "string" && seen.playId !== on?.play_id;
 }
 
 /** Counts a skip vote and skips the song if enough of the room wants it gone. */
