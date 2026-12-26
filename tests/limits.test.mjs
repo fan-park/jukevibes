@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { db } from "@/lib/server";
 import { inside } from "./support/supabase.mjs";
 import { youtube } from "./support/services.mjs";
 import { expectErrors, startSession } from "./support/session.mjs";
@@ -14,19 +15,20 @@ async function newSearches(session, times, network) {
   let worked = 0;
   for (let i = 0; i < times; i++) {
     // The one-minute limit is a different one, so start each search with a fresh minute.
-    for (const key of inside.limits.keys()) if (key.startsWith("search:")) inside.limits.delete(key);
+    await db().from("rate_limits").delete().eq("key", `search:${session.guests[0].id}`);
     if ((await session.guests[0].search(`new song ${++n}`, network)).status === 200) worked++;
   }
   return worked;
 }
 
 describe("the day's YouTube searches", () => {
-  beforeEach(() => {
-    inside.limits = new Map();
+  beforeEach(async () => {
+    inside.limits = true;
+    await db().from("rate_limits").delete();
     youtube.searches = [];
     expectErrors(); // the app notes every search it turns down
   });
-  afterEach(() => void (inside.limits = null));
+  afterEach(() => void (inside.limits = false));
   const session = () => startSession({ provider: "youtube" });
 
   test("one network gets 30 new ones, however many sessions it's in", async () => {
@@ -46,6 +48,19 @@ describe("the day's YouTube searches", () => {
     const shared = await session();
     assert.equal(await newSearches(shared, 10, HOME), 0);
     assert.equal(await newSearches(shared, 30, ELSEWHERE), 30);
+  });
+
+  test("nor does one that the session turns down use up the network's share", async () => {
+    const full = await session();
+    await newSearches(full, 30, ELSEWHERE);
+    assert.equal(await newSearches(full, 10, HOME), 0);
+    assert.equal(await newSearches(await session(), 30, HOME), 30);
+  });
+
+  test("everyone together gets 90", async () => {
+    let worked = 0;
+    for (let i = 1; i <= 4; i++) worked += await newSearches(await session(), 30, `192.0.2.${i}`);
+    assert.equal(worked, 90);
   });
 
   test("one session gets 30, however many networks its people are on", async () => {

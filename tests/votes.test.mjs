@@ -143,6 +143,23 @@ describe("one person, one vote", () => {
     assert.deepEqual(await list(host), []);
   });
 
+  test("a request still counts when the other one stops waiting at that very moment", async () => {
+    // A little later each time, so one of these falls right between the clash and the vote.
+    for (let wait = 0; wait < 25; wait++) {
+      const session = await startSession({ guests: 2 });
+      spotify.during[`/v1/tracks/${A}`] = async () => {
+        spotify.during = {};
+        await session.guests[0].request(A);
+        const later = async () => {
+          for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r));
+          await session.changeRequest(A, { status: "played" });
+        };
+        void later();
+      };
+      assert.equal((await session.guests[1].request(A)).status, 200, `${wait} steps later`);
+    }
+  });
+
   test("the same song can be asked for again once it has played", async () => {
     const session = await startSession({ guests: 2 });
     await session.guests[0].request(A);

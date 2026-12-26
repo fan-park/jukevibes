@@ -55,6 +55,7 @@ const TABLES = {
     key: ["provider", "query"],
     row: () => ({ provider: null, query: null, results: null, created_at: now() }),
   },
+  rate_limits: { key: ["key"], row: () => ({ key: null, window_start: now(), count: 0 }) },
   cron_nonces: { key: ["nonce"], row: () => ({ nonce: null, created_at: now() }) },
 };
 
@@ -62,9 +63,9 @@ const data = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 
 /**
  * For the pretend parties (tests/parties): the rows as they are now, and a call after every write.
- * `limits` is empty while limits are off. A test that needs them sets it to a new Map().
+ * `limits` turns the limits on.
  */
-export const inside = { rows: (table) => data[table], onWrite: null, limits: null };
+export const inside = { rows: (table) => data[table], onWrite: null, limits: false };
 const written = (table, action, rows, before) => inside.onWrite?.(table, action, rows, before);
 
 /** Something the stand-in doesn't know. The app might swallow the error, so note it as a problem too. */
@@ -95,10 +96,10 @@ const FUNCTIONS = {
   // Nobody is ever over a limit, unless a test turns the limits on.
   rate_hit({ p_key, p_window, p_max }) {
     if (!inside.limits) return true;
-    const hit = inside.limits.get(p_key);
-    if (!hit || Date.now() - hit.from > p_window * 1000) inside.limits.set(p_key, { from: Date.now(), count: 1 });
-    else hit.count++;
-    return inside.limits.get(p_key).count <= p_max;
+    let row = data.rate_limits.find((r) => r.key === p_key);
+    if (!row) data.rate_limits.push((row = { ...TABLES.rate_limits.row(), key: p_key }));
+    if (age(row.window_start) > p_window * 1000) Object.assign(row, { window_start: now(), count: 0 });
+    return ++row.count <= p_max;
   },
 };
 

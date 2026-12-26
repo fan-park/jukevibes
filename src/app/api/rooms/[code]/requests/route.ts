@@ -58,23 +58,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
   }
   if (!track) return jsonError(400, "Couldn't find that song");
 
-  const { data, error } = await db()
-    .from("requests")
-    .insert({
-      room_id: room.id,
-      guest_id: guest.id,
-      track_id: track.id,
-      uri: track.uri,
-      name: track.name,
-      artists: track.artists,
-      image: track.image,
-      duration_ms: track.duration_ms,
-    })
-    .select("id")
-    .single();
+  const { id, uri, name, artists, image, duration_ms } = track;
+  const add = () =>
+    db()
+      .from("requests")
+      .insert({ room_id: room.id, guest_id: guest.id, track_id: id, uri, name, artists, image, duration_ms })
+      .select("id")
+      .single();
+  let { data, error } = await add();
   // The database keeps one waiting entry per song, so someone else got there a moment before us.
-  if (error?.code === "23505" && (await voteForWaiting(room, guest, track.id))) {
-    return NextResponse.json({ ok: true, duplicate: true });
+  if (error?.code === "23505") {
+    if (await voteForWaiting(room, guest, id)) return NextResponse.json({ ok: true, duplicate: true });
+    ({ data, error } = await add()); // and theirs has just stopped waiting
   }
   if (error || !data) return jsonError(500, "Couldn't add your request");
 
