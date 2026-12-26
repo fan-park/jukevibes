@@ -19,6 +19,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
 
   await reportPlayer(auth.room, {
     videoId,
+    playId: typeof body.playId === "string" ? body.playId : undefined,
     positionMs,
     durationMs: Number.isFinite(durationMs) ? durationMs : 0,
     playing: body.playing === true,

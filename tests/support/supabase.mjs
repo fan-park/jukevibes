@@ -60,6 +60,10 @@ const TABLES = {
 
 const data = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 
+/** For the pretend parties (tests/parties): the rows as they are now, and a call after every write. */
+export const inside = { rows: (table) => data[table], onWrite: null };
+const written = (table, action, rows, before) => inside.onWrite?.(table, action, rows, before);
+
 /** Something the stand-in doesn't know. The app might swallow the error, so note it as a problem too. */
 function unknown(what) {
   const message = `The test database has no ${what}. Add it to tests/support/supabase.mjs.`;
@@ -80,7 +84,9 @@ const FUNCTIONS = {
   claim_skip({ p_room_id, p_track_id }) {
     const row = data.rooms.find((r) => r.id === p_room_id);
     if (!row || row.last_skipped_track_id === p_track_id) return false;
+    const before = { ...row };
     row.last_skipped_track_id = p_track_id;
+    written("rooms", "update", [row], [before]);
     return true;
   },
   // Rate limits aren't tested, so nobody is ever over one.
@@ -109,7 +115,13 @@ class Query {
     return column;
   }
   #where(column, test) {
-    this.#known(column);
+    // A value inside a json column, such as now_playing->>id.
+    const [whole, inner] = column.split("->>");
+    this.#known(whole);
+    if (inner) {
+      this.#filters.push((row) => test(row[whole]?.[inner] ?? null));
+      return this;
+    }
     this.#filters.push((row) => test(row[column]));
     return this;
   }
@@ -182,11 +194,15 @@ class Query {
   #run() {
     const rows = data[this.#table];
     let found;
-    if (this.#action === "insert" || this.#action === "upsert") found = this.#insert(rows);
-    else {
+    if (this.#action === "insert" || this.#action === "upsert") {
+      found = this.#insert(rows);
+      if (found.length) written(this.#table, "insert", found);
+    } else {
       found = rows.filter((r) => this.#filters.every((f) => f(r)));
+      const before = inside.onWrite && found.map((r) => ({ ...r }));
       if (this.#action === "update") found.forEach((r) => Object.assign(r, structuredClone(this.#values)));
       if (this.#action === "delete") found = this.#delete(found);
+      if (this.#action !== "select" && found.length) written(this.#table, this.#action, found, before);
     }
     const count = this.#count ? found.length : null;
     if (!this.#returns) return { data: null, count, error: null };
@@ -199,7 +215,7 @@ class Query {
     return { data: wrong ? null : picked[0] ?? null, count, error: wrong ? new Error("expected one row") : null };
   }
 
-  /** Runs when awaited, after a short pause, so two requests at once really do overlap. */
+  /** Runs when awaited, with a short pause there and back, so two requests at once really do overlap. */
   then(resolve, reject) {
     return new Promise((r) => setImmediate(r))
       .then(() => {
@@ -209,6 +225,7 @@ class Query {
           return { data: null, count: null, error };
         }
       })
+      .then((result) => new Promise((r) => setImmediate(() => r(result))))
       .then(resolve, reject);
   }
 }
@@ -219,7 +236,9 @@ export function createClient() {
     async rpc(name, args) {
       await new Promise((r) => setImmediate(r));
       if (!FUNCTIONS[name]) unknown(`function "${name}"`);
-      return { data: FUNCTIONS[name](args), error: null };
+      const result = FUNCTIONS[name](args);
+      await new Promise((r) => setImmediate(r));
+      return { data: result, error: null };
     },
   };
 }

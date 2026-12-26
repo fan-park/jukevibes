@@ -52,6 +52,8 @@ export function normaliseCode(code: string): string {
 
 export type NowPlaying = {
   id: string;
+  /** YouTube rooms: the request this play came from. */
+  play_id?: string;
   uri: string;
   name: string;
   artists: string;

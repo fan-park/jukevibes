@@ -8,6 +8,8 @@ import type { QueueItem, RoomState } from "./shared";
 const LOCK_WINDOW_MS = 25_000;
 /** A queued song that still hasn't started after this long is treated as gone. */
 const LOCK_TIMEOUT_MS = 15 * 60_000;
+/** A song that's still on its way into the queue after this long never got there. */
+const SENDING_TIMEOUT_MS = 15_000;
 /** Guests seen within this window count as "in the room" for skip thresholds. */
 const ACTIVE_WINDOW_MS = 2 * 60_000;
 /**
@@ -137,12 +139,43 @@ async function genreFallback(room: Room): Promise<RequestRow | null> {
   return data as RequestRow;
 }
 
-async function pickNext(room: Room): Promise<RequestRow | null> {
+/**
+ * Picks the next song and locks it in. The engine and a skip can both be here at once, but the
+ * database lets only one of them lock a song, so the other can't line up a second one.
+ */
+async function lockNext(room: Room): Promise<RequestRow | "nothing" | "taken"> {
   const ranked = await loadQueue(room.id);
   // Songs the room has voted down (net negative) are passed over.
-  const best = ranked.find((r) => r.score >= 0);
-  if (best) return best.request;
-  return genreFallback(room);
+  const next = ranked.find((r) => r.score >= 0)?.request ?? (await genreFallback(room));
+  if (!next) return "nothing";
+  await db().from("requests").update({ queued_at: new Date().toISOString() }).eq("id", next.id);
+  const { data } = await db()
+    .from("rooms")
+    .update({ locked_request_id: next.id })
+    .eq("id", room.id)
+    .is("locked_request_id", null)
+    .select("id");
+  if (!data?.length) return "taken";
+  // The host may have removed it in the meantime.
+  const { data: still } = await db().from("requests").select("status").eq("id", next.id).maybeSingle();
+  if (still?.status === "pending") return next;
+  await unlock(room.id, next.id);
+  return "taken";
+}
+
+async function unlock(roomId: string, requestId: string): Promise<void> {
+  await db().from("rooms").update({ locked_request_id: null }).eq("id", roomId).eq("locked_request_id", requestId);
+}
+
+/** Puts a locked-in song in the host's Spotify queue. If Spotify refuses, it goes back on the list. */
+async function sendToSpotify(room: Room, next: RequestRow): Promise<void> {
+  try {
+    await addToQueue(room.id, next.uri);
+  } catch (err) {
+    await unlock(room.id, next.id);
+    throw err;
+  }
+  await db().from("requests").update({ status: "queued" }).eq("id", next.id);
 }
 
 /**
@@ -160,17 +193,22 @@ export async function tick(room: Room): Promise<Room> {
   return room.provider === "youtube" ? tickPlayerRoom(room) : tickSpotify(room);
 }
 
-/** Clears a locked request that has been waiting too long (e.g. the host cleared their queue). */
-async function checkLock(room: Room, nowIso: string): Promise<string | null> {
-  const lockedId = room.locked_request_id;
-  if (!lockedId) return null;
-  const { data: locked } = await db().from("requests").select("status, queued_at").eq("id", lockedId).maybeSingle();
-  const stale =
-    locked?.status === "queued" &&
-    locked.queued_at &&
-    Date.now() - new Date(locked.queued_at).getTime() > LOCK_TIMEOUT_MS;
-  if (stale) await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", lockedId);
-  return !locked || locked.status !== "queued" || stale ? null : lockedId;
+/**
+ * The locked-in song and whether it has been sent to the player yet. Lets go of one that has played,
+ * or has been waiting too long (e.g. the host cleared their queue).
+ */
+async function checkLock(room: Room): Promise<{ id: string; sent: boolean } | null> {
+  const id = room.locked_request_id;
+  if (!id) return null;
+  const { data: locked } = await db().from("requests").select("status, queued_at").eq("id", id).maybeSingle();
+  const waited = locked?.queued_at ? Date.now() - new Date(locked.queued_at).getTime() : 0;
+  if (locked?.status === "queued" && waited <= LOCK_TIMEOUT_MS) return { id, sent: true };
+  if (locked?.status === "pending" && waited <= SENDING_TIMEOUT_MS) return { id, sent: false };
+  if (locked?.status === "queued") {
+    await db().from("requests").update({ status: "played", played_at: new Date().toISOString() }).eq("id", id);
+  }
+  await unlock(room.id, id);
+  return null;
 }
 
 /** A new song starts with no skip votes, so votes from the last time it played don't count again. */
@@ -186,22 +224,22 @@ async function clearSkipVotes(roomId: string): Promise<void> {
 async function tickPlayerRoom(room: Room): Promise<Room> {
   try {
     const nowIso = new Date().toISOString();
-    let lockedId = await checkLock(room, nowIso);
+    let lockedId = (await checkLock(room))?.id ?? null;
     const np = room.now_playing;
     const fresh = np && Date.now() - new Date(np.fetched_at).getTime() < 60_000;
     if (np && fresh && np.is_playing && !lockedId && room.voting_open && np.duration_ms > 0) {
       const progress = np.progress_ms + (Date.now() - new Date(np.fetched_at).getTime());
       if (np.duration_ms - progress < LOCK_WINDOW_MS) {
-        const next = await pickNext(room);
-        if (next) {
-          await db().from("requests").update({ status: "queued", queued_at: nowIso }).eq("id", next.id);
+        const next = await lockNext(room);
+        if (typeof next === "object") {
+          // Unless the video just ended and the host's page has already taken it.
+          await db().from("requests").update({ status: "queued" }).eq("id", next.id).eq("status", "pending");
           lockedId = next.id;
         }
       }
     }
-    const updates = { locked_request_id: lockedId, last_active_at: nowIso };
-    await db().from("rooms").update(updates).eq("id", room.id);
-    return { ...room, ...updates };
+    await db().from("rooms").update({ last_active_at: nowIso }).eq("id", room.id);
+    return { ...room, locked_request_id: lockedId, last_active_at: nowIso };
   } catch (err) {
     console.error("tick failed", room.code, err);
     return room;
@@ -209,34 +247,22 @@ async function tickPlayerRoom(room: Room): Promise<Room> {
 }
 
 /**
- * Host page asks for the next song when a video ends or is skipped. Returns the locked-in
- * winner, or picks one now. Marks it played and makes it the room's now-playing.
+ * Host page asks for the next song when a video ends or is skipped. Plays the locked-in winner, or
+ * picks one now. `moved` is false when another request got there first: then `track` is what's on.
  */
-export async function advance(room: Room): Promise<NowPlaying | null> {
+export async function advance(room: Room): Promise<{ track: NowPlaying | null; moved: boolean }> {
   const nowIso = new Date().toISOString();
-  let next: RequestRow | null = null;
-  if (room.locked_request_id) {
-    const { data } = await db()
-      .from("requests")
-      .select("*")
-      .eq("id", room.locked_request_id)
-      .eq("status", "queued")
-      .maybeSingle();
-    next = (data as RequestRow | null) ?? null;
+  let next = await lockedSong(room.id);
+  let lockedHere = false;
+  for (let tries = 0; !next && tries < 3; tries++) {
+    const picked = await lockNext(room);
+    if (picked === "nothing") break;
+    lockedHere = picked !== "taken";
+    next = picked === "taken" ? await lockedSong(room.id) : picked;
   }
-  if (!next) next = await pickNext(room);
-
-  if (!next) {
-    await db()
-      .from("rooms")
-      .update({ now_playing: null, locked_request_id: null, last_skipped_track_id: null })
-      .eq("id", room.id);
-    return null;
-  }
-
-  await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", next.id);
-  const nowPlaying: NowPlaying = {
+  const track: NowPlaying | null = next && {
     id: next.track_id,
+    play_id: next.id,
     uri: next.uri,
     name: next.name,
     artists: next.artists,
@@ -246,21 +272,50 @@ export async function advance(room: Room): Promise<NowPlaying | null> {
     is_playing: true,
     fetched_at: nowIso,
   };
-  await clearSkipVotes(room.id);
-  await db()
+
+  // Only one request can move the room on from a play, so asking twice never skips a song.
+  const from = room.now_playing?.play_id;
+  const step = db()
     .from("rooms")
-    .update({ now_playing: nowPlaying, locked_request_id: null, last_skipped_track_id: null, last_active_at: nowIso })
+    .update({ now_playing: track, last_skipped_track_id: null, last_active_at: nowIso })
     .eq("id", room.id);
-  return nowPlaying;
+  const { data: moved, error } = await (
+    from ? step.eq("now_playing->>play_id", from) : step.is("now_playing->>play_id", null)
+  ).select("id");
+  if (error) throw error;
+  if (!moved?.length) {
+    if (next && lockedHere) await unlock(room.id, next.id);
+    const { data: fresh } = await db().from("rooms").select("now_playing").eq("id", room.id).single();
+    return { track: (fresh?.now_playing as NowPlaying | null) ?? null, moved: false };
+  }
+
+  if (next) {
+    await db().from("requests").update({ status: "played", played_at: nowIso }).eq("id", next.id);
+    await unlock(room.id, next.id);
+  }
+  await clearSkipVotes(room.id);
+  return { track, moved: true };
+}
+
+/** The song that's locked in right now, as the database has it. */
+async function lockedSong(roomId: string): Promise<RequestRow | null> {
+  const { data: room } = await db().from("rooms").select("locked_request_id").eq("id", roomId).maybeSingle();
+  if (!room?.locked_request_id) return null;
+  const { data } = await db().from("requests").select("*").eq("id", room.locked_request_id).maybeSingle();
+  const locked = data as RequestRow | null;
+  if (locked && ["pending", "queued"].includes(locked.status)) return locked;
+  await unlock(roomId, room.locked_request_id);
+  return null;
 }
 
 /** Progress report from the host's player. */
 export async function reportPlayer(
   room: Room,
-  report: { videoId: string; positionMs: number; durationMs: number; playing: boolean },
+  report: { videoId: string; playId?: string; positionMs: number; durationMs: number; playing: boolean },
 ) {
   const np = room.now_playing;
   if (!np || np.id !== report.videoId) return;
+  if (report.playId && np.play_id && report.playId !== np.play_id) return; // the same video, but the play before
   const updated: NowPlaying = {
     ...np,
     progress_ms: Math.max(0, Math.round(report.positionMs)),
@@ -268,7 +323,20 @@ export async function reportPlayer(
     is_playing: report.playing,
     fetched_at: new Date().toISOString(),
   };
-  await db().from("rooms").update({ now_playing: updated }).eq("id", room.id);
+  // Only if nothing changed since we looked, so a report that arrives late can't put an old video back.
+  await db()
+    .from("rooms")
+    .update({ now_playing: updated })
+    .eq("id", room.id)
+    .eq("now_playing->>fetched_at", np.fetched_at);
+}
+
+/** True when the song that was on has gone back to its start since we last looked. */
+function startedOver(before: NowPlaying | null, playing: { progress_ms: number }): boolean {
+  if (!before) return false;
+  const since = Date.now() - new Date(before.fetched_at).getTime();
+  const wentBack = playing.progress_ms < before.progress_ms + since - 2_000;
+  return wentBack && playing.progress_ms < since + 2_000;
 }
 
 async function tickSpotify(room: Room): Promise<Room> {
@@ -279,27 +347,30 @@ async function tickSpotify(room: Room): Promise<Room> {
       ? { ...playing.track, progress_ms: playing.progress_ms, is_playing: playing.is_playing, fetched_at: nowIso }
       : null;
 
-    const newSong = !!playing && playing.track.id !== room.now_playing?.id;
-    if (newSong) {
+    let newSong = !!playing && playing.track.id !== room.now_playing?.id;
+    if (playing && (newSong || startedOver(room.now_playing, playing))) {
       // If it was one we queued, mark it played.
-      await db()
+      const { data: started } = await db()
         .from("requests")
         .update({ status: "played", played_at: nowIso })
         .eq("room_id", room.id)
         .eq("status", "queued")
-        .eq("track_id", playing.track.id);
-      await clearSkipVotes(room.id);
+        .eq("track_id", playing.track.id)
+        .select("id");
+      // The same song from the start is only a new song if someone asked for it again.
+      // Otherwise the host just played it from the start.
+      if (started?.length) newSong = true;
+      if (newSong) await clearSkipVotes(room.id);
     }
 
-    let lockedId = await checkLock(room, nowIso);
+    let lockedId = (await checkLock(room))?.id ?? null;
 
     if (playing && playing.is_playing && !lockedId && room.voting_open) {
       const remaining = playing.track.duration_ms - playing.progress_ms;
       if (remaining < LOCK_WINDOW_MS) {
-        const next = await pickNext(room);
-        if (next) {
-          await addToQueue(room.id, next.uri);
-          await db().from("requests").update({ status: "queued", queued_at: nowIso }).eq("id", next.id);
+        const next = await lockNext(room);
+        if (typeof next === "object") {
+          await sendToSpotify(room, next);
           lockedId = next.id;
         }
       }
@@ -307,17 +378,26 @@ async function tickSpotify(room: Room): Promise<Room> {
 
     const updates = {
       now_playing: nowPlaying,
-      locked_request_id: lockedId,
       last_active_at: nowIso,
       // Forget the last skip, so a song that was skipped before can be skipped again.
       ...(newSong && { last_skipped_track_id: null }),
     };
     await db().from("rooms").update(updates).eq("id", room.id);
-    return { ...room, ...updates };
+    return { ...room, ...updates, locked_request_id: lockedId };
   } catch (err) {
     console.error("tick failed", room.code, err);
     return room;
   }
+}
+
+/**
+ * True when someone pressed skip on a screen that still showed the song before. The button sends what
+ * they saw; pages opened before an update don't.
+ */
+export function pressedForAnOldSong(room: Room, seen: { trackId?: unknown; playId?: unknown }): boolean {
+  const on = room.now_playing;
+  if (typeof seen.trackId === "string" && seen.trackId !== on?.id) return true;
+  return typeof seen.playId === "string" && seen.playId !== on?.play_id;
 }
 
 /** Counts a skip vote and skips the song if enough of the room wants it gone. */
@@ -362,21 +442,24 @@ async function queueNextBeforeSkip(room: Room): Promise<void> {
   // Hold off the background tick for a few seconds so it doesn't queue a second song.
   await db().from("room_secrets").update({ last_tick_at: nowIso }).eq("room_id", room.id);
 
-  const { data: fresh } = await db()
-    .from("rooms")
-    .select("locked_request_id, voting_open")
-    .eq("id", room.id)
-    .maybeSingle();
-  const current = { ...room, ...(fresh ?? {}) } as Room;
-  if (!current.voting_open) return;
-  if (await checkLock(current, nowIso)) return; // already in Spotify's queue
+  for (let tries = 0; tries < 10; tries++) {
+    const { data: fresh } = await db()
+      .from("rooms")
+      .select("locked_request_id, voting_open")
+      .eq("id", room.id)
+      .maybeSingle();
+    const current = { ...room, ...(fresh ?? {}) } as Room;
+    if (!current.voting_open) return;
+    const locked = await checkLock(current);
+    if (locked?.sent && tries === 0) return; // already in Spotify's queue
 
-  const next = await pickNext(current);
-  if (!next) return;
-  await addToQueue(room.id, next.uri);
-  await db().from("requests").update({ status: "queued", queued_at: nowIso }).eq("id", next.id);
-  await db().from("rooms").update({ locked_request_id: next.id }).eq("id", room.id);
-  await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLE_MS));
+    const next = locked ? "taken" : await lockNext(current);
+    if (next === "nothing") return;
+    if (typeof next === "object") await sendToSpotify(room, next);
+    await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLE_MS));
+    // If the engine had started just before, wait until it has sent its song.
+    if (next !== "taken" || locked?.sent) return;
+  }
 }
 
 /** Forgets that a song was skipped, so the next press can skip it. */
@@ -386,6 +469,11 @@ async function releaseSkip(roomId: string, trackId: string): Promise<void> {
     .update({ last_skipped_track_id: null })
     .eq("id", roomId)
     .eq("last_skipped_track_id", trackId);
+}
+
+/** Lets the next poll re-read Spotify straight away. */
+async function readSpotifySoon(roomId: string): Promise<void> {
+  await db().from("room_secrets").update({ last_tick_at: null }).eq("room_id", roomId);
 }
 
 export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
@@ -400,6 +488,14 @@ export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
   }
   // YouTube rooms: the host's player sees the skip signal on its next poll and advances.
   if (room.provider === "youtube") return true;
+  // The app only hears about a new song a few seconds after it starts, so ask Spotify what's on now.
+  const playing = await currentlyPlaying(room.id).catch(() => null);
+  if (playing && playing.track.id !== trackId) {
+    await releaseSkip(room.id, trackId);
+    await readSpotifySoon(room.id);
+    return false;
+  }
+  const endsAt = playing?.is_playing ? Date.now() + playing.track.duration_ms - playing.progress_ms : Infinity;
   // Spotify only gets our pick in the last few seconds of a song. A skip before then would
   // jump to the next song in the host's own playlist, so put the room's pick in first.
   try {
@@ -407,14 +503,18 @@ export async function forceSkip(room: Room, trackId: string): Promise<boolean> {
   } catch (err) {
     console.error("couldn't queue the next song before skipping", room.code, err);
   }
+  // If the song ended by itself meanwhile, the room's pick is already on.
+  if (Date.now() >= endsAt) {
+    await readSpotifySoon(room.id);
+    return true;
+  }
   try {
     await skipNext(room.id);
   } catch (err) {
     await releaseSkip(room.id, trackId);
     throw err;
   }
-  // Let the next poll re-read Spotify straight away.
-  await db().from("room_secrets").update({ last_tick_at: null }).eq("room_id", room.id);
+  await readSpotifySoon(room.id);
   return true;
 }
 
@@ -504,6 +604,7 @@ export async function buildState(room: Room, guest: Guest): Promise<RoomState> {
     now_playing: np
       ? {
           id: np.id,
+          play_id: np.play_id ?? null,
           name: np.name,
           artists: np.artists,
           image: np.image,

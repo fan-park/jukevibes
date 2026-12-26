@@ -21,6 +21,8 @@ export const spotify = {
       asleepFor: 0,
       /** How many of the next skip calls fail while queueing still works. */
       skipFailsFor: 0,
+      /** How long Spotify takes to answer when a song is queued. */
+      queueTakesMs: 0,
       /** The account that logs in. */
       account: "host-account",
       /** What Jukevibe asked Spotify to do, in order. */
@@ -112,6 +114,7 @@ export async function fakeFetch(input) {
   if (url.origin === "https://www.googleapis.com" && url.pathname === "/youtube/v3/videos") {
     res = Response.json({ items: url.searchParams.get("id").split(",").map(video) });
   }
+  if (url.pathname === "/v1/me/player/queue" && spotify.queueTakesMs) await new Promise((r) => setTimeout(r, spotify.queueTakesMs));
   if (res) return res;
   const message = `The app called ${url.origin}${url.pathname}, which tests/support/services.mjs doesn't stand in for.`;
   problems.logged.push(message);
