@@ -13,6 +13,10 @@ Passengers or party guests join a session with a code, request songs and vote on
 
 Run the checklist in `.claude/skills/verify/SKILL.md`. It starts with `npm test`, which needs nothing installed.
 
+Before you report to Van, it has you run `.claude/skills/second-review/SKILL.md`: a second Claude reviews the change, three rounds at most. Its pass never counts as Van's yes.
+
+`docs/SECURITY.md` says what to protect, what's safe to change and what always needs Van's yes. Read it before touching logins, data, limits or the database.
+
 A bug fix comes with a test that fails without it. Tests must never use the live database or a real Spotify account.
 
 ## Where things are

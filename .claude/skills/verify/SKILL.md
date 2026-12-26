@@ -48,4 +48,4 @@ These need his phone and his Spotify Premium, so list the ones the change could 
 
 ## 5. Report
 
-Give the result of each step, what wasn't checked, and the changes themselves. Then ask Van whether to merge.
+Give the result of each step, what wasn't checked, and the changes themselves. Before you report, run the `second-review` skill, unless it has already finished for this change (its own fixes don't count as new changes), and add what it found. Security details go to Van privately, never in the pull request. Then ask Van whether to merge.

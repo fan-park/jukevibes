@@ -53,8 +53,9 @@ Supabase secret key; RLS is on with no policies, so the public key can't read an
 
 ## Environment variables
 
-See `.env.example`. `SPOTIFY_CLIENT_SECRET` and `SUPABASE_SECRET_KEY` are secrets — set them in
-Vercel only.
+See `.env.example`. `SPOTIFY_CLIENT_SECRET`, `SUPABASE_SECRET_KEY` and
+`YOUTUBE_API_KEY` are secrets. Set them in
+Vercel and, for local work, in `.env.local`, which is never committed.
 
 ## Spotify access tier
 
