@@ -99,6 +99,18 @@ describe("near the end of a song", () => {
     assert.deepEqual(screen.queue.map((q) => q.track_id), [LOW]);
   });
 
+  test("a song that's locked in can't be removed, and the host is told so", async () => {
+    const session = await sessionWithRequests();
+    const { id } = await session.request(TOP);
+    spotify.secondsLeft(20);
+    await session.tick();
+    assert.equal((await session.host.hostAction({ action: "remove", requestId: id })).status, 409);
+
+    const low = await session.request(LOW);
+    assert.equal((await session.host.hostAction({ action: "remove", requestId: low.id })).status, 200);
+    assert.deepEqual((await session.host.screen()).queue, []);
+  });
+
   test("when it starts, it leaves the list and the next one can be locked in", async () => {
     const session = await sessionWithRequests();
     spotify.secondsLeft(20);
@@ -111,6 +123,28 @@ describe("near the end of a song", () => {
     spotify.secondsLeft(20);
     await session.tick();
     assert.deepEqual(spotify.queued, [TOP, LOW]);
+  });
+
+  test("a skip at the same moment doesn't queue it a second time", async () => {
+    const session = await sessionWithRequests();
+    spotify.secondsLeft(20);
+    spotify.queueTakesMs = 300; // long enough for the skip to look before the engine is done
+    const engine = session.tick();
+    while (!spotify.queued.length) await new Promise((r) => setTimeout(r, 1));
+    await Promise.all([engine, session.host.skipNow()]);
+    assert.deepEqual(spotify.queued, [TOP]);
+    assert.equal(spotify.playing, TOP);
+  });
+
+  test("if Spotify doesn't take it, it goes back on the list", async () => {
+    const session = await sessionWithRequests();
+    expectErrors();
+    spotify.secondsLeft(20);
+    spotify.asleepFor = 1;
+    await session.tick();
+    assert.deepEqual((await session.host.screen()).queue.map((q) => q.track_id), [TOP, LOW]);
+    await session.tick();
+    assert.deepEqual(spotify.queued, [TOP]);
   });
 
   test("a locked song that never starts is given up after 15 minutes", async () => {
@@ -132,5 +166,53 @@ describe("near the end of a song", () => {
     spotify.playing = "SomethingEl";
     await Promise.all([tick(room), tick(room), session.host.screen()]);
     assert.equal((await session.row()).now_playing.id, HOST_SONG);
+  });
+});
+
+describe("someone asks for the song that's already on", () => {
+  /** The host's song is on, a guest asks for it again, and another request is waiting behind it. */
+  async function askedAgain() {
+    const session = await startSession({ guests: 2 });
+    await session.guests[0].request(HOST_SONG);
+    await session.host.vote(HOST_SONG, 1);
+    await session.guests[1].request(LOW);
+    return session;
+  }
+
+  test("it plays again, and then the next request, not the host's playlist", async () => {
+    const session = await askedAgain();
+    spotify.secondsLeft(20);
+    await session.tick();
+    spotify.playNext();
+    await session.tick();
+    assert.equal((await session.request(HOST_SONG)).status, "played");
+    assert.equal((await session.host.screen()).up_next, null);
+
+    spotify.secondsLeft(20);
+    await session.tick();
+    spotify.playNext();
+    assert.equal(spotify.playing, LOW);
+  });
+
+  test("the second time can be skipped too", async () => {
+    const session = await askedAgain();
+    await session.host.skipNow();
+    assert.equal(spotify.playing, HOST_SONG);
+    await session.tick();
+    await session.host.skipNow();
+    assert.equal(spotify.playing, LOW);
+  });
+
+  test("dragging the song back doesn't count as playing it again", async () => {
+    const session = await startSession({ guests: 1 });
+    await session.guests[0].voteSkip(); // Spotify says "skipped", then the host drags the new song back
+    await session.tick();
+    await session.guests[0].request(LOW);
+    spotify.secondsLeft(20);
+    await session.tick();
+    spotify.secondsLeft(150);
+    await session.tick();
+    assert.equal((await session.request(LOW)).status, "queued");
+    assert.deepEqual(spotify.queued, [LOW]);
   });
 });

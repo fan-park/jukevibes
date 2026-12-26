@@ -56,6 +56,7 @@ export default function YouTubeHost({
   const current = useRef<string | null>(null);
   const busy = useRef(false);
   const lastIdleTry = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wakeLock = useRef<any>(null);
   const [ready, setReady] = useState(false);
   const [started, setStarted] = useState(false);
@@ -79,21 +80,33 @@ export default function YouTubeHost({
     player.current?.loadVideoById({ videoId: track.id, startSeconds: Math.floor(startMs / 1000) });
   }, []);
 
-  const advance = useCallback(async () => {
+  const advance: () => Promise<void> = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
+    if (retry.current) clearTimeout(retry.current);
+    let tryAgain = true;
     try {
-      const res = await fetch(`${base}/advance`, { method: "POST", cache: "no-store" });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.error || "Couldn't get the next song");
-      if (body.track) play(body.track as Track);
-      else {
+      const res = await fetch(`${base}/advance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ after: current.current }),
+        cache: "no-store",
+      });
+      tryAgain = res.ok || res.status >= 500;
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body) throw new Error(body?.error || "Couldn't get the next song");
+      if (body.track) {
+        // "Not moved" with the video we're already on means this was an old request: let it play.
+        if (body.moved || body.track.id !== current.current) play(body.track as Track);
+      } else {
         current.current = null;
         setIdle(true);
         player.current?.stopVideo?.();
       }
     } catch (e) {
       flash((e as Error).message);
+      // Without this, one lost answer on a bad signal would stop the music for good.
+      if (tryAgain) retry.current = setTimeout(advance, 3000);
     } finally {
       busy.current = false;
       refresh();
@@ -126,6 +139,7 @@ export default function YouTubeHost({
     });
     return () => {
       cancelled = true;
+      if (retry.current) clearTimeout(retry.current);
       player.current?.destroy?.();
       player.current = null;
       wakeLock.current?.release?.();
@@ -156,15 +170,22 @@ export default function YouTubeHost({
   // React to the room: skip votes, and new requests arriving while nothing is playing.
   useEffect(() => {
     if (!started) return;
-    if (state.room.skip_signal && current.current) {
+    // Screens can arrive late, so check that the skip is for the video that's on now.
+    if (state.room.skip_signal && current.current && state.now_playing?.id === current.current) {
       advance();
       return;
     }
     const hasSomething = state.queue.length > 0 || !!state.up_next || state.genres.length > 0;
-    if (idle && hasSomething && Date.now() - lastIdleTry.current > 10_000) {
-      lastIdleTry.current = Date.now();
-      advance();
-    }
+    if (!idle || !hasSomething) return;
+    // At most one try every 10 seconds. If it's too soon now, wait out the rest.
+    const timer = setTimeout(
+      () => {
+        lastIdleTry.current = Date.now();
+        advance();
+      },
+      Math.max(0, lastIdleTry.current + 10_000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
   }, [state, started, idle, advance]);
 
   // Re-acquire the wake lock when coming back to the tab.

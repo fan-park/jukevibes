@@ -144,7 +144,7 @@ function NowPlaying({
   underVideo?: boolean;
   act: (path: string, body: unknown, success?: string) => Promise<void>;
 }) {
-  const vote = () => act("skip", {}, skip.mine ? "Skip vote removed" : "Voted to skip");
+  const vote = () => act("skip", { trackId: np.id }, skip.mine ? "Skip vote removed" : "Voted to skip");
   return (
     <section className={underVideo ? "now" : "now pinned"} aria-label="Now playing">
       <div className="row">
@@ -171,7 +171,7 @@ function NowPlaying({
       {isHost && (
         <div className="row now-actions">
           <SkipVote skip={skip} label="Vote to skip" onVote={vote} />
-          <button className="btn solid" onClick={() => act("host", { action: "skip" }, "Skipped")}>
+          <button className="btn solid" onClick={() => act("host", { action: "skip", trackId: np.id }, "Skipped")}>
             Skip now
           </button>
         </div>

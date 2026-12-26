@@ -89,3 +89,16 @@ npm test   # Node 22.15 or newer, nothing to install
 
 They run the real routes and queue engine against a pretend Spotify, YouTube and database (`tests/support/`),
 so they never touch a live session.
+
+**Pretend parties** (`tests/parties/`) play whole sessions in pretend time, with guests who request, vote, skip,
+look away and lose signal, and count every time the app breaks one of the rules in `rules.mjs`.
+
+```bash
+npm run parties                               # 200 parties, about a minute
+npm run parties -- --from 1001 --count 500    # other ones
+npm run parties -- --seed 17                  # replay one, with everything that happened
+```
+
+A seed always gives the same party, until the app or the simulator changes. How often people press things and how
+slow phones are is guesswork, so use the counts to compare two versions of the code, not to predict a real party.
+The host's YouTube page is copied by hand in `party.mjs`, so change both together.

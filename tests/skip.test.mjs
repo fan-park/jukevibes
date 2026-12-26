@@ -87,6 +87,46 @@ describe("one press, one skip", () => {
   });
 });
 
+describe("a press just after the song changed, before the app has noticed", () => {
+  test("doesn't skip the song that just started", async () => {
+    const { host, guests } = await startSession();
+    await guests[0].request(REQUEST);
+    spotify.playNext(); // the screen still shows the host's song
+    assert.equal((await host.skipNow()).status, 200);
+    assert.equal((await guests[0].voteSkip()).skipped, false);
+    assert.equal(spotify.skips, 0);
+    assert.equal((await host.screen()).now_playing.id, PLAYLIST[0], "and the screen catches up straight away");
+    assert.deepEqual(spotify.queued, []);
+    assert.equal(spotify.playing, PLAYLIST[0]);
+  });
+
+  test("nor when the song ends by itself while the skip is under way", async () => {
+    const { host, guests } = await startSession();
+    await guests[0].request(REQUEST);
+    spotify.secondsLeft(0.2);
+    setTimeout(() => spotify.playNext(), 200);
+    await host.skipNow();
+    assert.equal(spotify.skips, 0);
+    assert.equal(spotify.playing, REQUEST);
+  });
+});
+
+describe("a press on a screen that's behind", () => {
+  test("doesn't count against the song that's on now", async () => {
+    const session = await startSession();
+    const { host, guests } = session;
+    spotify.playNext();
+    await session.tick(); // the app knows, but these two screens still show the song before
+    assert.equal((await host.skipNow(HOST_SONG)).status, 409);
+    assert.equal((await guests[0].voteSkip(HOST_SONG)).status, 409);
+    assert.equal(spotify.skips, 0);
+    assert.equal((await host.screen()).skip.votes, 0);
+
+    assert.equal((await host.skipNow(PLAYLIST[0])).status, 200);
+    assert.equal(spotify.skips, 1);
+  });
+});
+
 describe("a song that comes back", () => {
   test("starts with no old skip votes and can be skipped again", async () => {
     const session = await startSession({ guests: 3 });
@@ -178,6 +218,54 @@ describe("YouTube sessions", () => {
     await host.skipNow();
     assert.equal((await host.screen()).room.skip_signal, true);
   });
+
+  test("an old screen can't move the music on a second time", async () => {
+    const { host } = await startYouTube();
+    await host.skipNow();
+    assert.equal((await host.advance(FIRST)).track.id, SECOND);
+    // The host's page can get a late answer that still shows the skip, and ask again.
+    const again = await host.advance(FIRST);
+    assert.deepEqual([again.track.id, again.moved], [SECOND, false]);
+    assert.equal((await host.screen()).now_playing.id, SECOND);
+  });
+
+  test("an answer that got lost on a bad signal can be asked for again", async () => {
+    const session = await startYouTube();
+    await session.host.advance(FIRST); // the page never hears this one
+    assert.equal((await session.host.advance(FIRST)).track.id, SECOND);
+    assert.equal((await session.request(SECOND)).status, "played");
+  });
+
+  /** Tries the two at many different moments, so a slip in timing can't hide. */
+  async function atEveryMoment(check) {
+    for (let wait = 0; wait <= 24; wait++) {
+      const session = await startYouTube();
+      const later = async (run) => {
+        for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r));
+        return run();
+      };
+      await check(session, later);
+    }
+  }
+
+  test("a progress report that arrives late doesn't put the old video back", () =>
+    atEveryMoment(async ({ host }, later) => {
+      await Promise.all([host.advance(FIRST), later(() => host.report(FIRST))]);
+      assert.equal((await host.screen()).now_playing.id, SECOND);
+    }));
+
+  test("a song locked in just as a video ends is never lost or played twice", () =>
+    atEveryMoment(async (session, later) => {
+      const { host, guests } = session;
+      const THIRD = "VideoNumTre";
+      await guests[0].request(THIRD);
+      await host.report(FIRST); // one second left, so the engine wants to lock the next one in
+      await Promise.all([session.tick(), later(() => host.advance(FIRST))]);
+      const heard = [(await host.screen()).now_playing.id];
+      heard.push((await host.advance(heard[0])).track?.id);
+      assert.deepEqual(heard, [SECOND, THIRD]);
+      assert.equal((await host.advance(THIRD)).track, null);
+    }));
 
   test("of two quick presses, one counts", async () => {
     const session = await startYouTube();

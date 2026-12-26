@@ -6,7 +6,8 @@
     "dev": "next dev -H 127.0.0.1 -p 3000",
     "build": "next build",
     "start": "next start",
-    "test": "node --disable-warning=ExperimentalWarning --enable-source-maps --import ./tests/support/setup.mjs --test --test-timeout=20000 \"tests/*.test.mjs\""
+    "test": "node --disable-warning=ExperimentalWarning --enable-source-maps --import ./tests/support/setup.mjs --test --test-timeout=20000 \"tests/*.test.mjs\"",
+    "parties": "node --disable-warning=ExperimentalWarning --import ./tests/support/setup.mjs tests/parties/run.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.50.0",

@@ -7,6 +7,7 @@ import { sealToken } from "@/lib/spotify";
 import * as advanceRoute from "@/app/api/rooms/[code]/advance/route";
 import * as genreRoute from "@/app/api/rooms/[code]/genre/route";
 import * as hostRoute from "@/app/api/rooms/[code]/host/route";
+import * as playerRoute from "@/app/api/rooms/[code]/player/route";
 import * as requestsRoute from "@/app/api/rooms/[code]/requests/route";
 import * as skipRoute from "@/app/api/rooms/[code]/skip/route";
 import * as stateRoute from "@/app/api/rooms/[code]/state/route";
@@ -72,14 +73,16 @@ export async function startSession({ provider = "spotify", guests = 1, account =
       screen: () => call(stateRoute, "GET", jar),
       request: (trackId) => post(requestsRoute, { trackId }),
       vote: async (trackId, value) => post(voteRoute, { requestId: (await session.request(trackId)).id, value }),
-      /** A guest's skip button: votes to skip, or takes the vote back. */
-      voteSkip: () => post(skipRoute),
+      /** A guest's skip button: votes to skip, or takes the vote back. `seen` is the song on their screen. */
+      voteSkip: (seen) => post(skipRoute, seen && { trackId: seen }),
       pickGenre: (genre) => post(genreRoute, { genre }),
       /** The host's "Skip now" button. */
-      skipNow: () => post(hostRoute, { action: "skip" }),
+      skipNow: (seen) => post(hostRoute, { action: "skip", trackId: seen }),
       hostAction: (body) => post(hostRoute, body),
-      /** The host's YouTube player asking what to play next. */
-      advance: () => post(advanceRoute),
+      /** The host's YouTube player asking what to play next. `after` is the video it was on. */
+      advance: (after) => post(advanceRoute, after && { after }),
+      /** The host's YouTube player saying where it is in a video. */
+      report: (videoId) => post(playerRoute, { videoId, positionMs: 199_000, durationMs: 200_000, playing: true }),
       wasLastSeen: (when) => must(db().from("guests").update({ last_seen_at: when }).eq("id", id)),
     };
   }
