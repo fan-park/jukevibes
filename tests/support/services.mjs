@@ -23,6 +23,8 @@ export const spotify = {
       skipFailsFor: 0,
       /** How long Spotify takes to answer when a song is queued. */
       queueTakesMs: 0,
+      /** Things that happen while Spotify or YouTube is answering, by address, such as "/api/token" for a new login. */
+      during: {},
       /** The account that logs in. */
       account: "host-account",
       /** What Jukevibe asked Spotify to do, in order. */
@@ -96,6 +98,11 @@ function spotifyApi(path, params) {
   return done();
 }
 
+export const youtube = {
+  /** New searches that reached YouTube, in order. */
+  searches: [],
+};
+
 const video = (id) => ({
   id,
   snippet: { title: id, channelTitle: "Test artist", liveBroadcastContent: "none" },
@@ -106,6 +113,7 @@ const video = (id) => ({
 export async function fakeFetch(input) {
   const url = new URL(input);
   await new Promise((r) => setTimeout(r, 5));
+  await spotify.during[url.pathname]?.();
   let res = null;
   if (url.origin === "https://api.spotify.com") res = spotifyApi(url.pathname.replace("/v1", ""), url.searchParams);
   if (url.href === "https://accounts.spotify.com/api/token") {
@@ -113,6 +121,10 @@ export async function fakeFetch(input) {
   }
   if (url.origin === "https://www.googleapis.com" && url.pathname === "/youtube/v3/videos") {
     res = Response.json({ items: url.searchParams.get("id").split(",").map(video) });
+  }
+  if (url.origin === "https://www.googleapis.com" && url.pathname === "/youtube/v3/search") {
+    youtube.searches.push(url.searchParams.get("q"));
+    res = Response.json({ items: [{ id: { videoId: "FoundVideo1" } }] });
   }
   if (url.pathname === "/v1/me/player/queue" && spotify.queueTakesMs) await new Promise((r) => setTimeout(r, spotify.queueTakesMs));
   if (res) return res;

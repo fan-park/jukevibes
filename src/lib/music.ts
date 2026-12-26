@@ -4,8 +4,8 @@ import { getTrack, searchTracks, type Track } from "./spotify";
 import { ytGetVideo, ytSearch } from "./youtube";
 
 /** Provider-neutral catalogue access for a room. */
-export function searchFor(room: Room, query: string): Promise<Track[]> {
-  return room.provider === "youtube" ? ytSearch(query, room.id) : searchTracks(room.id, query);
+export function searchFor(room: Room, query: string, network: string): Promise<Track[]> {
+  return room.provider === "youtube" ? ytSearch(query, room.id, network) : searchTracks(room.id, query);
 }
 
 export function trackFor(room: Room, id: string): Promise<Track | null> {

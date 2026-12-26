@@ -110,14 +110,18 @@ async function accessTokenFor(roomId: string, forceRefresh = false): Promise<str
 
   const refreshToken = openToken(data.spotify_refresh_token);
   const refreshed = await tokenRequest(new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }));
-  await db()
+  // Only while there's still a login to renew: a session that ended meanwhile has forgotten it.
+  const { data: saved, error: saveError } = await db()
     .from("room_secrets")
     .update({
       spotify_access_token: sealToken(refreshed.access_token),
       spotify_refresh_token: sealToken(refreshed.refresh_token ?? refreshToken),
       token_expires_at: new Date(Date.now() + refreshed.expires_in * 1000).toISOString(),
     })
-    .eq("room_id", roomId);
+    .eq("room_id", roomId)
+    .not("spotify_refresh_token", "is", null)
+    .select("room_id");
+  if (!saveError && !saved?.length) throw new Error("The session ended while its Spotify login was being renewed");
   return refreshed.access_token;
 }
 
